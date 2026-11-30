@@ -94,7 +94,9 @@ def main() -> int:
         + _block('html[data-theme="moss"]', themes["moss"], tokens)
         + "\n"
     )
-    with open(OUT, "w", encoding="utf-8") as f:
+    # newline="\n": без него на Windows генератор перебивает LF в tokens.css на
+    # CRLF, и рабочее дерево становится грязным после каждого локального гейта.
+    with open(OUT, "w", encoding="utf-8", newline="\n") as f:
         f.write(css)
     print(f"ok: {OUT}")
     return 0
