@@ -9,6 +9,7 @@ import asyncio
 import importlib
 import os
 import unittest
+from datetime import UTC, datetime, timedelta
 
 os.environ.setdefault("BOT_TOKEN", "12345:TEST")
 os.environ.pop("WALLETS_KEY", None)
@@ -72,6 +73,18 @@ class TestFormatting(unittest.TestCase):
         text, pages = bot.fmt_wallets_page([], 1)
         self.assertEqual(pages, 1)
         self.assertIn("Кошельков пока нет", text)
+
+    def test_fmt_wallets_stale_blob_flagged(self):
+        """Паблишер молчит дольше трёх циклов публикации — страница честит данные."""
+        w = [{"address": "0xaa", "total_actions": 1}]
+        now = datetime.now(UTC)
+        fresh = now.isoformat(timespec="seconds")
+        old = (now - timedelta(minutes=bot._WALLETS_STALE_MIN + 5)).isoformat(timespec="seconds")
+        self.assertNotIn("устарели", bot.fmt_wallets_page(w, 1, fresh)[0])
+        self.assertIn("устарели", bot.fmt_wallets_page(w, 1, old)[0])
+        # built_at нет или он непарсится — отметки нет, а не падение страницы.
+        self.assertNotIn("устарели", bot.fmt_wallets_page(w, 1)[0])
+        self.assertNotIn("устарели", bot.fmt_wallets_page(w, 1, "не дата")[0])
 
     def test_wallets_kb(self):
         self.assertIsNone(bot.wallets_kb(1, 1))

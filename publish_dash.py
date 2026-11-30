@@ -31,6 +31,7 @@ import aiosqlite
 
 from portal.networks import NETWORKS
 from portal.wallet_cells import build_cells
+from tools.wallets_blob_shape import shape_reason
 
 ROOT = Path(__file__).resolve().parent
 DOCS = ROOT / "docs"
@@ -539,6 +540,14 @@ def _publish_inner(state: dict, wallets_blob: dict | None = None) -> None:
     (wt / "state.json").write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
     extra = ["state.json"]
     if wallets_blob is not None:
+        # Вторая линия обороны: publish() вызывают и напрямую (тесты, tools).
+        # state.json при этом публикуем обычный — метрики витрины не должны
+        # останавливаться из-за бракованного канала кошельков.
+        reason = shape_reason(wallets_blob)
+        if reason is not None:
+            print(f"ОТКЛОНЁН wallets.enc.json: {reason}")
+            wallets_blob = None
+    if wallets_blob is not None:
         # Шифротекст кошельков для облачного бота (ключа здесь нет — только ct).
         (wt / "wallets.enc.json").write_text(
             json.dumps(wallets_blob, ensure_ascii=False), encoding="utf-8")
@@ -608,6 +617,10 @@ def _blob_from_sync(res: object) -> tuple[dict | None, int]:
         return None, 0
     blob = res.get("blob")
     if not isinstance(blob, dict):  # битый блоб — тоже пропуск, count не в счёт
+        return None, 0
+    reason = shape_reason(blob)
+    if reason is not None:
+        print(f"ОТКЛОНЁН wallets.enc.json: {reason} — старый остаётся на Pages")
         return None, 0
     return blob, count
 

@@ -1,0 +1,41 @@
+name: Pages audit
+
+# Витрина живёт в ветке gh-pages отдельно от main: её обновляет publish_dash.py,
+# а иногда правят прямо там (так появились head-теги, которых не было в
+# исходниках). Коммит в main такой drift не ловит, поэтому отдельный job:
+# чекаутит опубликованную ветку и требует, чтобы на витрине лежали только
+# state.json без адресов и wallets.enc.json строгой шифротекстной формы.
+
+on:
+  schedule:
+    # CVE/утечка могут появиться без коммита — проверка обязана приходить сама.
+    - cron: "23 6 * * *"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "tools/check_published_blob.py"
+      - "tools/wallets_blob_shape.py"
+      - ".github/workflows/pages-audit.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  published:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Checkout published branch
+        uses: actions/checkout@v7
+        with:
+          ref: gh-pages
+          path: _published
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Published blobs are ciphertext only
+        run: python tools/check_published_blob.py _published
