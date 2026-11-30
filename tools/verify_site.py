@@ -7,7 +7,9 @@
 - пресеты конструктора (NETS в demo.js) совпадают с portal/networks.py;
 - contract-адреса в шаблонах — в кавычках (иначе YAML парсит 0x0 как int 0);
 - в RPC-пресетах нет заглушек example.* / TODO;
-- шапка/навигация одинаковы на всех 4 страницах.
+- шапка/навигация одинаковы на всех 4 страницах;
+- на каждой странице есть rel="canonical" (совпадает с og:url) и twitter:image —
+  publish_dash.py публикует docs как есть, так чего нет в исходнике, нет и на сайте.
 
 Возвращает exit 0, если всё чисто.
 """
@@ -72,6 +74,18 @@ def main() -> int:
         check(f"{name}: pwa sw registered", "serviceWorker" in html)
         check(f"{name}: og meta present", 'property="og:image"' in html and "og.png" in html)
         check(f"{name}: theme-color present", 'name="theme-color"' in html)
+        # publish_dash.py копирует docs/*.html на gh-pages как есть: тег, которого
+        # нет в исходнике, при следующем паблише исчезает с сайта. Поэтому
+        # обязательные head-теги проверяем здесь, а не на живой странице.
+        canonical = re.search(r'<link rel="canonical" href="([^"]+)"', html)
+        ogurl = re.search(r'<meta property="og:url" content="([^"]+)"', html)
+        check(f"{name}: canonical present", bool(canonical))
+        check(f"{name}: canonical equals og:url",
+              bool(canonical and ogurl and canonical.group(1) == ogurl.group(1)),
+              f"canonical={canonical.group(1) if canonical else '—'} "
+              f"og:url={ogurl.group(1) if ogurl else '—'}")
+        if 'property="og:image"' in html:
+            check(f"{name}: twitter:image present", 'name="twitter:image"' in html)
     sw = os.path.join(DOCS, "sw.js")
     if os.path.exists(sw):
         swtxt = open(sw, encoding="utf-8").read()
