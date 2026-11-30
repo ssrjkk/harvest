@@ -266,8 +266,9 @@ class TestPublishDash(unittest.TestCase):
     def test_empty_blob_never_published(self):
         """Блоб без кошельков в gh-pages тихо оставил бы бота без кошельков."""
         f = publish_dash._blob_from_sync
-        # Норма: есть кошельки — публикуем.
-        good = {"v": 1, "alg": "AES-256-GCM", "nonce": "00" * 12, "ct": "aa" * 8}
+        # Норма: есть кошельки — публикуем. ct короче 16 байт не бывает: это
+        # тег GCM, поэтому 32 hex-символа — минимально честная длина.
+        good = {"v": 1, "alg": "AES-256-GCM", "nonce": "00" * 12, "ct": "aa" * 16}
         self.assertEqual(f({"ok": True, "blob": good, "count": 1000}), (good, 1000))
         # Пустой результат при ok=True — не та БД / не тот master.key.
         self.assertEqual(f({"ok": True, "blob": good, "count": 0}), (None, 0))
@@ -278,6 +279,25 @@ class TestPublishDash(unittest.TestCase):
         self.assertEqual(f({"ok": True, "blob": "не словарь", "count": 5}), (None, 0))
         self.assertEqual(f(None), (None, 0))
         self.assertEqual(f("строка"), (None, 0))
+
+    def test_blob_shape_guard(self):
+        """На Pages едет только шифротекст: открытый адрес = отказ публикации."""
+        f = publish_dash._blob_from_sync
+        good = {"v": 1, "alg": "AES-256-GCM", "nonce": "ab" * 12, "ct": "cd" * 20}
+        self.assertEqual(f({"ok": True, "blob": good, "count": 2}), (good, 2))
+        # Адрес в открытом поле — блоб собран не encrypt_wallets, не публикуем.
+        leak = dict(good, top=["0x1234567890abcdef1234567890abcdef12345678"])
+        self.assertEqual(f({"ok": True, "blob": leak, "count": 2}), (None, 0))
+        # Плоский список кошельков вместо блоба.
+        self.assertEqual(f({"ok": True, "blob": {"wallets": [good["ct"]]}, "count": 2}), (None, 0))
+        # Подделанная форма: другой alg/версия, кривой nonce, короткий ct.
+        for bad in (dict(good, alg="AES-256-CBC"), dict(good, v=2),
+                    dict(good, nonce="ab" * 11), dict(good, nonce="zz" * 12),
+                    dict(good, ct="cd" * 8), dict(good, ct="cd" * 8 + "e")):
+            self.assertEqual(f({"ok": True, "blob": bad, "count": 2}), (None, 0), str(bad))
+        # Тот же инвариант проверяет скан опубликованной ветки — один источник.
+        self.assertIsNone(publish_dash.shape_reason(good))
+        self.assertIsNotNone(publish_dash.shape_reason(leak))
 
     def test_collect_networks_have_links(self):
         with tempfile.TemporaryDirectory() as td:
