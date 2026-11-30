@@ -45,6 +45,10 @@ WALLETS_URL = os.environ.get(
 # {"v":1,"alg":"AES-256-GCM","nonce":hex,"ct":hex}, AAD b"wallets-blob-v1".
 _WALLETS_AAD = b"wallets-blob-v1"
 _WALLETS_TTL = 300  # секунд: кэш расшифрованных кошельков в памяти бота
+# Паблишер пересобирает блоб раз в 30 минут (HarvestDashPublish). Если он молчит
+# три цикла подряд, бот продолжает отдавать старый снимок — и /wallets обязан это
+# показать, а не делать вид, что данные живые.
+_WALLETS_STALE_MIN = 90
 _WALLETS_CACHE: dict = {"at": 0.0, "etag": None, "rows": None}
 AUTHOR = "👤 Автор: <a href='https://t.me/ssrjkk_bot'>@ssrjkk_bot</a>"
 PER_PAGE = 4
@@ -398,6 +402,9 @@ def fmt_wallets_page(wallets, page=1, built_at=None):
     head = f"💼 <b>Кошельки</b> · всего {total} · стр. {page}/{pages}"
     if built_at:
         head += f" · <i>данные на {esc(str(built_at)[:16].replace('T', ' '))}</i>"
+        age = _snapshot_age_min(built_at)
+        if age is not None and age > _WALLETS_STALE_MIN:
+            head += " · <i>⚠️ паблишер молчит, данные устарели</i>"
     lines = [head, ""]
     if not chunk:
         lines.append("Кошельков пока нет — запусти прогон.")
