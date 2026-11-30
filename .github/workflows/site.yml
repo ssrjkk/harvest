@@ -12,12 +12,18 @@ on:
       - "docs/**"
       - "tools/shoot_site.py"
       - "tools/verify_site.py"
+      # verify_site сверяет botforge/harvest-botforge.zip с исходниками: без этой
+      # строки bump зависимостей (dependabot) меняет requirements, а гейт не запускается.
+      - "botforge/**"
+      - "tools/build_botforge_zip.py"
       - ".github/workflows/site.yml"
   pull_request:
     paths:
       - "docs/**"
       - "tools/shoot_site.py"
       - "tools/verify_site.py"
+      - "botforge/**"
+      - "tools/build_botforge_zip.py"
       - ".github/workflows/site.yml"
   workflow_dispatch:
 
@@ -39,7 +45,9 @@ jobs:
         run: |
           pip install --upgrade pip
           pip install -r requirements.txt -r requirements-dev.txt
-          pip install "playwright==1.60.0" "pillow==13.0.0"
+          # 1.60.0 не умеет ставить браузер на ubuntu26.04 — а это сейчас
+          # ubuntu-latest, поэтому пин обязан быть >= 1.61 (registry с этим ключом).
+          pip install "playwright==1.65.1" "pillow==13.0.0"
           python -m playwright install chromium --only-shell
 
       - name: Static checks (verify_site)
