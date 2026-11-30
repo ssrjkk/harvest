@@ -5,5 +5,9 @@
 !index.html
 !.nojekyll
 !state.json
+# wallets.enc.json — канал доставки шифротекста облачному боту: кладёт
+# publish_dash.py, форму требует tools/wallets_blob_shape.py, витрину чекает
+# .github/workflows/pages-audit.yml. Ключа в файле нет.
+!wallets.enc.json
 !assets/
 !assets/**
