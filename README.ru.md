@@ -203,3 +203,5 @@ $env:HARVEST_LOAD=1; python -m pytest tests/test_load_opt.py -q
 - [Changelog](CHANGELOG.md)
 - [Demo](https://ssrjkk.github.io/harvest/demo.html)
 - [Docs](https://ssrjkk.github.io/harvest/docs.html)
+
+**Сделано [ssrjkk](https://github.com/ssrjkk).**
