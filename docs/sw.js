@@ -1,6 +1,6 @@
 /* harvest SW: статика — cache-first, state.json — network-first, офлайн — offline.html.
    CACHE bump при каждом релизе: иначе клиенты сидят на старых ассетах. */
-const CACHE = "harvest-v2.4.3";
+const CACHE = "harvest-v2.4.3-field-refresh";
 const STATIC = [
   "./",
   "./index.html",
