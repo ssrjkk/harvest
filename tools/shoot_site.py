@@ -129,6 +129,35 @@ def main() -> int:
     return 0
 
 
+def check_parallelism_calculator(page) -> None:
+    """Drive the demo's form with a keyboard and check the engine's limits."""
+    page.locator("#modePro").click()
+    page.locator("#tabbtn-check").click()
+    cpu = page.locator("#pCpu")
+    workers = page.locator("#pW")
+    results = page.locator("#p1, #p2, #p3, #p4")
+    cpu.fill("2")
+    workers.fill("7")
+    workers.press("Enter")
+    assert results.all_text_contents() == ["7", "21", "2", "100"]
+    workers.fill("1001")
+    workers.press("Enter")
+    assert workers.evaluate("(input) => input.validity.rangeOverflow")
+    assert results.all_text_contents() == ["—"] * 4
+    workers.fill("2.5")
+    workers.press("Enter")
+    assert workers.evaluate("(input) => input.validity.stepMismatch")
+    assert results.all_text_contents() == ["—"] * 4
+    workers.fill("")
+    cpu.fill("0")
+    cpu.press("Enter")
+    assert cpu.evaluate("(input) => input.validity.rangeUnderflow")
+    assert results.all_text_contents() == ["—"] * 4
+    cpu.fill("256")
+    page.locator("#pRun").click()
+    assert results.all_text_contents() == ["128 (auto)", "128", "8", "512"]
+
+
 def _matrix(browser, args, out: Path) -> int:
     """Матрица приёмки: ширины × темы × языки.
 
@@ -182,6 +211,8 @@ def _matrix(browser, args, out: Path) -> int:
                                     f"scroll={field_metrics['scrollW']}/{field_metrics['innerW']}"
                                 )
                         page.unroute("**/state.json?*")
+                    if pg == "demo.html":
+                        check_parallelism_calculator(page)
                     metrics = page.evaluate(METRICS)
                     ok_scroll = metrics["scrollW"] <= metrics["innerW"] + 1
                     ok_burger = (metrics["burger"] != "none") if width <= 900 else True

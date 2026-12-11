@@ -267,16 +267,16 @@ advanced:
               <div class="toolbar"><button class="btn accent" id="vRun" type="button" data-i18n="v_run">Проверить</button></div>
               <div id="vOut"></div>
             </div>
-            <div>
+            <form id="pForm">
               <div class="label" data-i18n="p_h">Калькулятор параллелизма (core/performance.py)</div>
               <div class="row">
-                <div class="field"><label for="pCpu">CPU</label><input type="number" id="pCpu" value="8" min="1" max="256"></div>
-                <div class="field"><label for="pW" data-i18n="p_w">max_workers (пусто — авто)</label><input type="text" id="pW" value="" placeholder="auto"></div>
+                <div class="field"><label for="pCpu">CPU</label><input type="number" id="pCpu" value="8" min="1" max="256" step="1" required></div>
+                <div class="field"><label for="pW" data-i18n="p_w">max_workers (пусто — авто)</label><input type="number" id="pW" min="1" max="1000" step="1" placeholder="auto"></div>
               </div>
-              <div class="toolbar"><button class="btn accent" id="pRun" type="button" data-i18n="p_run">Посчитать</button></div>
-              <dl class="kv"><dt>auto_max_workers</dt><dd id="p1">—</dd><dt>auto_rpc_threads</dt><dd id="p2">—</dd><dt>auto_gen_workers</dt><dd id="p3">—</dd><dt>chunk_size</dt><dd id="p4">—</dd></dl>
-              <p class="note" data-i18n="p_n">Формулы: workers=min(max(20,cpu·2),128) · rpc=min(max(8,cpu·4),128) · gen=min(8,max(2,cpu)) · chunk=max(workers·4,100). RPC-потолок 128, gen-потолок 8.</p>
-            </div>
+              <div class="toolbar"><button class="btn accent" id="pRun" type="submit" data-i18n="p_run">Посчитать</button></div>
+              <dl class="kv" aria-live="polite" aria-atomic="true"><dt>max_workers</dt><dd id="p1">—</dd><dt>rpc_threads</dt><dd id="p2">—</dd><dt>gen_workers</dt><dd id="p3">—</dd><dt>chunk_size</dt><dd id="p4">—</dd></dl>
+              <p class="note" data-i18n="p_n">CPU: 1–256 целых ядер. max_workers: 1–1000 или пусто для авто. В авто RPC зависит от CPU; с заданным max_workers используется workers × 3 (от 4 до 128). Размер пачки: max(workers × 4, 100).</p>
+            </form>
           </div>
         </div>
 

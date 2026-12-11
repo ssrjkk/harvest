@@ -83,7 +83,7 @@ s_w:"Wallets",s_c:"Cycles",s_skip:"skip_cycle_probability",s_a:"Actions [min,max
 sim_run:"Run simulation",sim_stop:"Stop",sim_exp:"Export history CSV",sim_log:"Live log (like the operator terminal)",sim_chart:"Actions per cycle",aria_sim:"Simulator: actions per cycle",
 v_h:"Paste a config YAML — checks like config_validate.py",v_run:"Validate",
 p_h:"Parallelism calculator (core/performance.py)",p_w:"max_workers (empty = auto)",p_run:"Calculate",
-p_n:"Formulas: workers=min(max(20,cpu·2),128) · rpc=min(max(8,cpu·4),128) · gen=min(8,max(2,cpu)) · chunk=max(workers·4,100). RPC cap 128, gen cap 8.",
+p_n:"CPU: 1–256 whole cores. max_workers: 1–1000, or leave blank for auto. RPC threads scale by CPU in auto mode; with an explicit worker count they use workers × 3 (4–128). Chunk size: max(workers × 4, 100).",
 s5_h:"How it works",s5_sub:"main.py is the human menu; auto.py is the same pipeline for scripts. Both share one core/. One NetworkManager per session — latency, caches and the monitor are shared. DB writes go through BatchWriter in batches, with a pause after a run of failures.",
 a_mod:"Module",a_do:"Owns",
 a1:"30s ping, 2500ms probe, ×3 retries, failover, 30s receipt budget",
