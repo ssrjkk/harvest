@@ -284,15 +284,22 @@ if(_vRun)_vRun.addEventListener("click",()=>{
 });
 
 /* ---------- perf calc ---------- */
-const _pRun=$("#pRun");
-if(_pRun)_pRun.addEventListener("click",()=>{
-  const cpu=Math.max(1,parseInt($("#pCpu").value,10)||8);
-  const wIn=parseInt($("#pW").value,10);
-  const w=Number.isFinite(wIn)&&wIn>0?wIn:Math.min(Math.max(20,cpu*2),128);
-  const rpc=Number.isFinite(wIn)&&wIn>0?Math.max(4,Math.min(wIn*3,128)):Math.min(Math.max(8,cpu*4),128);
-  const gen=Math.min(8,Math.max(2,cpu));
-  $("#p1").textContent=w+(Number.isFinite(wIn)&&wIn>0?"":" (auto)");$("#p2").textContent=rpc;$("#p3").textContent=gen;$("#p4").textContent=Math.max(w*4,100);
-});
+const _pForm=$("#pForm");
+if(_pForm){
+  const cpuInput=$("#pCpu"),workerInput=$("#pW");
+  const results=[$("#p1"),$("#p2"),$("#p3"),$("#p4")];
+  _pForm.addEventListener("input",()=>results.forEach(output=>{output.textContent="—";}));
+  _pForm.addEventListener("submit",event=>{
+    event.preventDefault();
+    const cpu=cpuInput.valueAsNumber;
+    const explicit=workerInput.value!=="";
+    const w=explicit?workerInput.valueAsNumber:Math.min(Math.max(20,cpu*2),128);
+    const rpc=explicit?Math.max(4,Math.min(w*3,128)):Math.min(Math.max(8,cpu*4),128);
+    const gen=Math.min(8,Math.max(2,cpu));
+    const values=[w+(explicit?"":" (auto)"),rpc,gen,Math.max(w*4,100)];
+    results.forEach((output,i)=>{output.textContent=values[i];});
+  });
+}
 
 /* ---------- mode: beginner / pro ---------- */
 let mode="new";
