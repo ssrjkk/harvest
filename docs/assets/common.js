@@ -257,13 +257,21 @@ function paintPill(a,b){
 window.hv.pill=paintPill;
 window.hvLast=null;
 window.addEventListener("hv:lang",()=>{try{paintPill(window.hvLast);}catch(e){}});
-async function pollOnce(){
-  const s=await pillState();
-  window.hvLast=s;
-  paintPill(s);
-  window.dispatchEvent(new CustomEvent("hv:state",{detail:s}));
-  return s;
+let stateRefresh=null;
+window.hv.stateReady=false;
+function pollOnce(){
+  if(!stateRefresh){
+    stateRefresh=pillState().then(s=>{
+      window.hvLast=s;
+      window.hv.stateReady=true;
+      paintPill(s);
+      window.dispatchEvent(new CustomEvent("hv:state",{detail:s}));
+      return s;
+    }).finally(()=>{stateRefresh=null;});
+  }
+  return stateRefresh;
 }
+window.hv.refreshState=pollOnce;
 setInterval(async()=>{if(document.hidden)return;try{await pollOnce();}catch(e){}},60000);
 window.addEventListener("online",()=>{pollOnce().catch(()=>{});});
 pollOnce().catch(()=>{});

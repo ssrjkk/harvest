@@ -17,10 +17,6 @@ const FALLBACK_NETS=[
  {slug:"flop",name:"Flop Labs",chain_id:99999,currency:"FLOP",faucet:"",explorer:"",tagline:{ru:"Launchpad Flop Labs",en:"Flop Labs launchpad"},description:{ru:"Платформа запуска токенов. Активности: compute, validate, stake — отрабатываются контрактными вызовами.",en:"Token launch platform. Activities: compute, validate, stake via contract calls."},rewards:{ru:"Заглушка · наград не обещаем",en:"Stub · no rewards promised"},activities:{ru:["Compute / validate / stake","Трансферы"],en:["Compute / validate / stake","Transfers"]}},
  {slug:"arc",name:"Arc (Minara.Fun)",chain_id:5042002,currency:"ARC",faucet:"",explorer:"https://explorer.testnet.arc.network",tagline:{ru:"Launchpad Minara.Fun",en:"Minara.Fun launchpad"},description:{ru:"Платформа с запуском токенов, торговлей и ликвидностью. Активности: launch, trade, add_liquidity.",en:"Token launches, trading and liquidity. Activities: launch, trade, add_liquidity."},rewards:{ru:"Правила платформы · без гарантий",en:"Platform rules · no guarantees"},activities:{ru:["Запуск / торговля / добавление ликвидности","Трансферы"],en:["Launch / trade / add liquidity","Transfers"]}}
 ];
-async function loadState(){
-  try{const r=await fetch("state.json?t="+Date.now(),{cache:"no-store"});if(!r.ok)throw 0;return await r.json();}
-  catch(e){return null;}
-}
 let gridPainted=false;
 const _noMotion=()=>typeof matchMedia!=="undefined"&&matchMedia("(prefers-reduced-motion: reduce)").matches;
 const _hasRAF=()=>typeof requestAnimationFrame==="function";
@@ -84,7 +80,7 @@ function renderLive(s){
     const la=$("#liveAlert");
     if(la)la.innerHTML='<div class="alert" role="alert">'+(lang==="en"?"No snapshot yet.":"Снимка пока нет.")+" "+retryBtn+"</div>";
     const rb=$("#liveRetry");
-    if(rb)rb.addEventListener("click",()=>{refetch();});
+    if(rb)rb.addEventListener("click",()=>{hv.refreshState().catch(()=>{});});
     const fe=$("#fieldEmpty");if(fe)fe.hidden=false;
     const fg=$("#fieldGrid");if(fg)fg.style.display="none";
     const fl=$("#fieldLegend");if(fl)fl.style.display="none";
@@ -267,15 +263,9 @@ function lineChart(cv,series){
   x.textAlign="left";
   if(!series.some(d=>d&&d.length)){x.fillStyle=mut;x.font="12px monospace";x.fillText(lang==="en"?"no data":"нет данных",14,H/2);}
 }
-async function refetch(){
-  const s=await loadState();window.hvLast=s;renderLive(s);
-}
-refetch();
-/* Дальше обновления едут из common.js: он раз в минуту опрашивает
-   state.json для пилюли в шапке и рассылает hv:state. Свой второй
-   поллинг тут не нужен — иначе два запроса в минуту и гонка за hvLast. */
-window.addEventListener("hv:state",e=>{if(e.detail!==undefined){window.hvLast=e.detail;renderLive(e.detail);}});
-window.addEventListener("online",()=>{refetch();});
+/* Общий загрузчик обслуживает шапку, поле и ручное обновление. */
+window.addEventListener("hv:state",e=>{renderLive(e.detail);});
+if(hv.stateReady)renderLive(window.hvLast);
 window.addEventListener("offline",()=>{
   const el=$("#liveAlert");
   if(el)el.innerHTML='<div class="alert" role="alert">'+(lang==="en"?"offline":"офлайн")+'</div>';

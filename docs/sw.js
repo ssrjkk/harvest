@@ -1,6 +1,6 @@
 /* harvest SW: статика — cache-first, state.json — network-first, офлайн — offline.html.
    CACHE bump при каждом релизе: иначе клиенты сидят на старых ассетах. */
-const CACHE = "harvest-v2.4.3";
+const CACHE = "harvest-v2.4.3-field-refresh";
 const STATIC = [
   "./",
   "./index.html",
@@ -27,7 +27,7 @@ self.addEventListener("install", (e) => {
 self.addEventListener("activate", (e) => {
   e.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => k.startsWith("harvest-") && k !== CACHE).map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
