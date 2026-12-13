@@ -1088,8 +1088,8 @@ class TestActionsEasy2(unittest.IsolatedAsyncioTestCase):
         vb2.call_register = AsyncMock(side_effect=RuntimeError("boom"))
         self.assertFalse(await ex2._register_lounge(w, {"type": "vibevibe_register", "contract": "0x" + "aa" * 20}))
 
-    async def test_execute_fallback_and_branches(self):
-        # fallback: manually inject zero-contract after normalize
+    async def test_execute_invalid_contract_and_branches(self):
+        # Defense in depth: reject a zero contract injected after normalization.
         ex, net, vb = self._exec([{"type": "transfer", "target": "random_wallet"}])
         ex.actions_conf = [{"type": "vibevibe_swap", "method": "swap", "contract": "0x" + "0" * 40}]
         ex._outcomes = (
@@ -1103,7 +1103,8 @@ class TestActionsEasy2(unittest.IsolatedAsyncioTestCase):
         net.send_transfer_with_reason = AsyncMock(return_value=("0xhash", ""))
         w = {"address": "0x" + "aa" * 20, "private_key": "0x" + "bb" * 32}
         ok = await ex.execute_action(w, [w["address"], "0x" + "cc" * 20])
-        self.assertTrue(ok)
+        self.assertFalse(ok)
+        net.send_transfer_with_reason.assert_not_awaited()
         # contract_call via execute
         ex2, net2, vb2 = self._exec(
             [{"type": "contract_call", "contract": "0x" + "aa" * 20, "min_amount": 0.001, "max_amount": 0.002}]

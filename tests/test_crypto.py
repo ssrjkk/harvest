@@ -306,12 +306,30 @@ class TestMasterKey(unittest.TestCase, HasKeyConfigMixin):
                 with self.assertRaisesRegex(MasterKeyError, "cannot be opened"):
                     resolve_master_key(cfg, db_path=str(db))
 
-    def test_sample_seed_ignores_bad_db(self):
-        """Кривая БД не должна ломать выбор ключа."""
+    def test_sample_seed_missing_or_empty_db(self):
+        import sqlite3
+
         from core import crypto
 
         self.assertIsNone(crypto._sample_encrypted_seed("/nonexistent/x.db"))
         self.assertIsNone(crypto._sample_encrypted_seed("postgres://u:p@h/db"))
+        with tempfile.TemporaryDirectory() as d:
+            db = Path(d) / "empty.db"
+            with sqlite3.connect(db) as con:
+                con.execute("CREATE TABLE unrelated (id INTEGER)")
+            con.close()
+            self.assertIsNone(crypto._sample_encrypted_seed(str(db)))
+
+    def test_existing_unreadable_database_prevents_new_key(self):
+        with tempfile.TemporaryDirectory() as d:
+            db = Path(d) / "broken.db"
+            db.write_bytes(b"not a database")
+            key = Path(d) / "master.key"
+            cfg = {"database": {"master_key": str(key)}}
+            with self.assertRaisesRegex(MasterKeyError, "Cannot inspect existing SQLite"):
+                resolve_master_key(cfg, ignore_env=True, db_path=str(db))
+            self.assertFalse(key.exists())
+            self.assertEqual(db.read_bytes(), b"not a database")
 
     def test_separated_db_key_has_precedence(self):
         from unittest.mock import patch

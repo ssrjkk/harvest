@@ -52,26 +52,31 @@ def _require_crypto() -> None:
 
 
 def _sample_encrypted_seed(db_path: str) -> str | None:
-    """Первый зашифрованный seed из БД — для проверки ключа пробной расшифровкой.
-
-    Только чтение, только локальный SQLite. Ошибки не поднимаем: проверка ключа
-    — необязательный шаг, её отсутствие не должно ломать запуск.
-    """
+    """Read a sample from an existing SQLite database; fail closed on read errors."""
     if not db_path or db_path.startswith(("postgres://", "postgresql://")):
         return None
     try:
         import sqlite3
 
-        con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=2)
+        path = Path(db_path)
         try:
+            path.stat()
+        except FileNotFoundError:
+            return None
+        con = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=2)
+        try:
+            table = con.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='wallets'"
+            ).fetchone()
+            if table is None:
+                return None
             row = con.execute(
                 "SELECT private_key FROM wallets WHERE private_key LIKE 'enc:%' LIMIT 1"
             ).fetchone()
         finally:
             con.close()
-    except Exception as e:  # noqa: BLE001 — БД может быть залочена/отсутствовать
-        logger.debug(f"Не удалось взять пробный seed из {db_path}: {e}")
-        return None
+    except (OSError, sqlite3.Error):
+        raise MasterKeyError("Cannot inspect existing SQLite database; refusing to select or create a key") from None
     return row[0] if row else None
 
 
