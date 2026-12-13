@@ -345,36 +345,54 @@ function hexA(hex, a) {
 }
 
 /* ── TABLES ─────────────────────────────────────────────────── */
-let qaLoading = false;
+let qaLoading = false, qaRuns = [];
+function setQaFilters(enabled) {
+  $("qaScenarioFilter").disabled = !enabled;
+  $("qaVerdictFilter").disabled = !enabled;
+}
+function renderQaRuns() {
+  const scenario = $("qaScenarioFilter").value, verdict = $("qaVerdictFilter").value;
+  const runs = qaRuns.filter(r => (!scenario || r.scenario === scenario) && (!verdict || r.status === verdict));
+  const badges = {pass: "badge-ok", fail: "badge-warn", blocked: "", inconclusive: "badge-info"};
+  $("qaFilterCount").textContent = "Показано " + runs.length + " из " + qaRuns.length;
+  $("tQaRuns").innerHTML = runs.map(run => {
+    const status = Object.hasOwn(badges, run.status) ? run.status : "unknown";
+    const steps = Array.isArray(run.steps) ? run.steps : [];
+    const evidence = steps.map(s => `<li><b>${esc(s.step)}</b> · ${esc(s.status)} ·
+      ${esc(s.reason)} · ${esc(s.duration_ms)} ms<pre>${esc(JSON.stringify(s.evidence || {}, null, 2))}</pre></li>`).join("");
+    return `<tr><td><b>${esc(run.scenario || "—")}</b><br><span class="mono">${esc(run.run_id)}</span></td>
+      <td><span class="badge ${badges[status] || ""}">${esc(status.toUpperCase())}</span>
+        <div class="qa-reason">${esc(run.reason || "")}</div></td>
+      <td class="num">${esc(run.expected_chain_id ?? "—")}</td>
+      <td>${esc(run.started_at || "—")}<br>${esc(run.duration_ms ?? "—")} ms</td>
+      <td><details><summary>Шагов: ${steps.length}</summary><ul>${evidence}</ul></details></td></tr>`;
+  }).join("") || '<tr><td colspan="5">Нет прогонов по выбранным фильтрам.</td></tr>';
+}
 async function loadQaRuns() {
   if (qaLoading) return;
   qaLoading = true;
   const hint = $("qaArchiveHint"), rows = $("tQaRuns"), button = $("btnQaRefresh");
   button.disabled = true;
+  setQaFilters(false);
   hint.textContent = "Загрузка архива…";
   try {
     const data = await j("/api/qa/runs?limit=20");
     if (data.enabled !== true) {
       hint.textContent = "Архив QA отключён администратором.";
+      qaRuns = [];
       rows.textContent = "";
+      $("qaFilterCount").textContent = "";
       return;
     }
-    const runs = Array.isArray(data.runs) ? data.runs : [];
-    const badges = {pass: "badge-ok", fail: "badge-warn", blocked: "", inconclusive: "badge-info"};
-    rows.innerHTML = runs.map(run => {
-      const status = Object.hasOwn(badges, run.status) ? run.status : "unknown";
-      const steps = Array.isArray(run.steps) ? run.steps : [];
-      const evidence = steps.map(s => `<li><b>${esc(s.step)}</b> · ${esc(s.status)} ·
-        ${esc(s.reason)} · ${esc(s.duration_ms)} ms<pre>${esc(JSON.stringify(s.evidence || {}))}</pre></li>`).join("");
-      return `<tr><td><b>${esc(run.scenario)}</b><br><span class="mono">${esc(run.run_id)}</span></td>
-        <td><span class="badge ${badges[status] || ""}">${esc(status.toUpperCase())}</span></td>
-        <td class="num">${esc(run.expected_chain_id ?? "—")}</td>
-        <td>${esc(run.started_at || "—")}<br>${esc(run.duration_ms ?? "—")} ms</td>
-        <td><details><summary>Шагов: ${steps.length}</summary><ul>${evidence}</ul></details></td></tr>`;
-    }).join("");
-    hint.textContent = runs.length ? "Последние " + runs.length + " сохранённых прогонов." : "Сохранённых прогонов пока нет.";
+    qaRuns = Array.isArray(data.runs) ? data.runs : [];
+    setQaFilters(true);
+    renderQaRuns();
+    hint.textContent = qaRuns.length ? "Последние " + qaRuns.length + " сохранённых прогонов." : "Сохранённых прогонов пока нет.";
   } catch (e) {
+    qaRuns = [];
     rows.textContent = "";
+    $("qaFilterCount").textContent = "";
+    setQaFilters(false);
     if (e.message !== "unauth") hint.textContent = "Архив недоступен. Повторите загрузку.";
   } finally {
     qaLoading = false;
@@ -1036,6 +1054,8 @@ async function init() {
   if ($("btnGroupAdd")) $("btnGroupAdd").onclick = addGroup;
 
   if ($("btnQaRefresh")) $("btnQaRefresh").onclick = loadQaRuns;
+  $("qaScenarioFilter").onchange = renderQaRuns;
+  $("qaVerdictFilter").onchange = renderQaRuns;
   if ($("btnRpcRefresh")) $("btnRpcRefresh").onclick = loadRpcHealth;
 
   if ($("btnSaveAlerts")) $("btnSaveAlerts").onclick = saveBalanceAlerts;

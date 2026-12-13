@@ -130,3 +130,21 @@ def test_cli_selects_soak(tmp_path, monkeypatch, capsys):
     assert cli.main() == 0
     runner.assert_awaited_once_with({"network": {}}, 8.0, scenario="soak", samples=4, interval_s=5.0)
     assert json.loads(capsys.readouterr().out)["scenario"] == "rpc-soak-v1"
+
+
+def test_soak_uses_same_bounded_http_transport():
+    from unittest.mock import AsyncMock
+
+    session = MagicMock()
+    session.__aenter__.return_value = session
+    responses = []
+    for height in (1, 2):
+        responses += [Response(envelope(hex(46630))), Response(envelope(hex(height))),
+                      Response(envelope({"number": hex(height), "hash": "0x" + "ab" * 32}))]
+    session.post.side_effect = responses
+    with patch.object(cli.aiohttp, "ClientSession", return_value=session), \
+            patch("core.soak.asyncio.sleep", new_callable=AsyncMock):
+        result = asyncio.run(cli.execute(CONFIG, 1, scenario="soak", samples=2, interval_s=5))
+    assert result["status"] == "pass"
+    assert session.post.call_count == 6
+    assert all(call.kwargs["allow_redirects"] is False for call in session.post.call_args_list)

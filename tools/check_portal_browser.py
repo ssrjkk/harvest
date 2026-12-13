@@ -54,7 +54,8 @@ def fixture(context, flags, writes):
                         "expected_chain_id": 46630, "duration_ms": 12,
                         "steps": [{"step": "chain_identity", "status": "pass", "reason": "chain_identity",
                                    "duration_ms": 3, "evidence": {"observed_chain_id": 46630}}],
-                    }]})
+                    }, {"run_id": "fixture-soak", "scenario": "rpc-soak-v1", "status": "inconclusive",
+                        "reason": "no_height_progress_observed", "steps": []}]})
             elif path in ("/api/miniapp/history", "/api/cycle-history"):
                 statuses = ("no_observed_errors", "issues_observed", "insufficient_data")
                 route.fulfill(json={"history": [
@@ -105,12 +106,20 @@ def check_portal(browser):
     page.locator('[data-nav="history"]').click()
     expect(page.locator("#tHistory tr")).to_have_count(3)
     expect(page.locator("#tQaRuns")).to_contain_text("PASS")
-    page.locator("#tQaRuns summary").click()
+    page.locator("#tQaRuns summary").first.click()
     expect(page.locator("#tQaRuns pre")).to_contain_text("observed_chain_id")
+    page.locator("#qaScenarioFilter").select_option("rpc-soak-v1")
+    expect(page.locator("#tQaRuns")).to_contain_text("no_height_progress_observed")
+    expect(page.locator("#qaFilterCount")).to_have_text("Показано 1 из 2")
+    page.locator("#qaVerdictFilter").select_option("pass")
+    expect(page.locator("#qaFilterCount")).to_have_text("Показано 0 из 2")
+    page.locator("#qaScenarioFilter").select_option("")
+    page.locator("#qaVerdictFilter").select_option("")
     flags["qa_error"] = True
     page.locator("#btnQaRefresh").click()
     expect(page.locator("#qaArchiveHint")).to_contain_text("Архив недоступен")
     expect(page.locator("#tQaRuns tr")).to_have_count(0)
+    expect(page.locator("#qaScenarioFilter")).to_be_disabled()
     flags["qa_error"] = False
     page.locator("#btnQaRefresh").click()
     expect(page.locator("#tQaRuns")).to_contain_text("PASS")
