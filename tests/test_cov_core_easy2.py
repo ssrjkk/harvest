@@ -578,6 +578,7 @@ def _make_vi2():
 
     vi = VibeVibeInterface.__new__(VibeVibeInterface)
     vi.network = MagicMock()
+    vi.network.assert_transaction_network = AsyncMock()
     vi.network.w3 = MagicMock()
     vi.network.chain_id = 1
     vi.abi = []

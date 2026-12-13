@@ -214,19 +214,19 @@ def _matrix(browser, args, out: Path) -> int:
                                     f"scroll={field_metrics['scrollW']}/{field_metrics['innerW']}"
                                 )
                         assert page.locator("#fieldGrid .cell").count() == 40
-                        assert page.locator("#status").inner_text() == ("stopped" if lang == "en" else "стоп")
+                        assert page.locator("#status").text_content() == ("stopped" if lang == "en" else "стоп")
                         page.unroute("**/state.json?*")
                         page.route("**/state.json?*", lambda route: route.fulfill(json={
                             "wallet_count": 40, "wallet_cells": {"n": 40, "cells": "i" * 40}, "running": True,
                             "updated_at": "2020-01-01T00:00:00Z",
                         }))
                         page.evaluate("window.hv.refreshState()")
-                        assert page.locator("#status").inner_text() == ("stale" if lang == "en" else "устарело")
+                        assert page.locator("#status").text_content() == ("stale" if lang == "en" else "устарело")
                         assert page.locator("#staleAlert").is_visible()
                         page.unroute("**/state.json?*")
                         page.route("**/state.json?*", lambda route: route.fulfill(status=404, body="not found"))
                         page.evaluate("window.hv.refreshState()")
-                        assert page.locator("#status").inner_text() == "DEMO"
+                        assert page.locator("#status").text_content() == "DEMO"
                         assert page.locator("#fieldGrid .cell").count() == 48
                         assert page.locator("#liveAlert").is_visible()
                         assert not page.locator("#staleAlert").is_visible()
