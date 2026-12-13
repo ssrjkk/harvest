@@ -17,6 +17,12 @@ Telegram bot. The full Russian documentation is in [README.ru.md](README.ru.md).
 Testnets only. The project does not promise airdrops, points or profit; networks can
 close and activity may not be counted.
 
+Transaction execution is limited to the built-in testnet registry (including Arc).
+Unknown chain IDs, production IDs and the Flop placeholder are refused before
+broadcast. Harvest checks the RPC chain ID before signing and on every broadcast
+attempt; use an approved testnet configuration. This check prevents accidental
+misconfiguration but is not proof of a malicious RPC's identity.
+
 ## Features
 
 - Smoke, load, soak and chaos scenarios.

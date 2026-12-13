@@ -1858,6 +1858,7 @@ class TestWaitReceipt(unittest.IsolatedAsyncioTestCase):
             net.chain_id = 46630
             net.w3.eth.chain_id = 46630
             net.w3.eth.send_raw_transaction.return_value = b"hash"
+            await net.assert_transaction_network()
             self.assertEqual(await net.send_raw_transaction(b"raw"), b"hash")
             net.w3.eth.send_raw_transaction.assert_called_once_with(b"raw")
             await net.close()
@@ -1906,6 +1907,7 @@ class TestSendTransfer(unittest.IsolatedAsyncioTestCase):
         net.claim_nonce = mock.AsyncMock(return_value=7)
         net.get_gas_price = mock.AsyncMock(return_value=10)
         net.get_fee_basis = mock.AsyncMock(return_value=None)
+        net.assert_transaction_network = mock.AsyncMock()
         net.send_raw_transaction = mock.AsyncMock(return_value=b"\xaa" * 32)
         net.invalidate_balance = mock.MagicMock()
         net.release_nonce = mock.AsyncMock()
@@ -1919,6 +1921,17 @@ class TestSendTransfer(unittest.IsolatedAsyncioTestCase):
         out = await net.send_transfer("0xkey", "0x" + "bb" * 20, 0.1)
         self.assertEqual(out, (b"\xaa" * 32).hex())
         await net.close()
+
+    async def test_preflight_denial_never_signs(self):
+        net, acc = self._net()
+        try:
+            net.assert_transaction_network = mock.AsyncMock(side_effect=UnsafeNetworkError("unsafe RPC"))
+            result = await net.send_transfer("0xkey", "0x" + "bb" * 20, 0.1)
+            self.assertIsNone(result)
+            acc.sign_transaction.assert_not_called()
+            net.send_raw_transaction.assert_not_awaited()
+        finally:
+            await net.close()
 
     async def test_success_with_fee_and_data(self):
         net, acc = self._net()

@@ -49,6 +49,7 @@ def _run(coro):
 def _make_vi():
     vi = VibeVibeInterface.__new__(VibeVibeInterface)
     vi.network = MagicMock()
+    vi.network.assert_transaction_network = AsyncMock()
     vi.network.w3 = MagicMock()
     vi.network.chain_id = 46630
     vi.abi = []

@@ -39,6 +39,7 @@ def _make_vi():
     from core.vibevibe import VibeVibeInterface
     vi = VibeVibeInterface.__new__(VibeVibeInterface)
     vi.network = MagicMock()
+    vi.network.assert_transaction_network = AsyncMock()
     vi.network.w3 = MagicMock()
     vi.abi = [
         {"name": "swap", "inputs": [{"name": "amount", "type": "uint256"}],

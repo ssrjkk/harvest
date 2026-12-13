@@ -1339,6 +1339,10 @@ class NetworkManager:
             raise UnsafeNetworkError("Transaction blocked: RPC chain ID does not match the configured testnet")
         return provider
 
+    async def assert_transaction_network(self) -> None:
+        """Fail closed before signing; the broadcast also verifies its own provider."""
+        await self.run_retry(self._checked_transaction_provider)
+
     async def send_raw_transaction(self, raw_tx) -> bytes:
         # Recheck every attempt, including retries after failover. RPC lookup
         # failures propagate without broadcasting anything.
@@ -1410,6 +1414,7 @@ class NetworkManager:
             }
             if data_hex:
                 tx["data"] = data_hex
+            await self.assert_transaction_network()
             signed = account.sign_transaction(tx)
             raw = signed.raw_transaction
             tx_hash = await self.send_raw_transaction(raw)

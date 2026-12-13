@@ -185,6 +185,7 @@ class VibeVibeInterface:
                 return tx
 
             tx = await self.network.run_retry(_build_tx)
+            await self.network.assert_transaction_network()
             signed = account.sign_transaction(tx)
             tx_hash = await self.network.send_raw_transaction(signed.raw_transaction)
             sent = True
@@ -305,6 +306,7 @@ class VibeVibeInterface:
             epoch = await self.read_authorization_epoch(contract_address)
             deadline = int(time.time()) + 600
             request_id = secrets.token_bytes(32)
+            await self.network.assert_transaction_network()
             authorization = self.sign_trade_intent(
                 contract_address,
                 signer_key,
@@ -408,6 +410,7 @@ class VibeVibeInterface:
                 return tx
 
             tx = await self.network.run_retry(_build_tx)
+            await self.network.assert_transaction_network()
             signed = account.sign_transaction(tx)
             tx_hash = await self.network.send_raw_transaction(signed.raw_transaction)
             sent = True
