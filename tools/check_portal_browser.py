@@ -80,6 +80,13 @@ def fixture(context, flags, writes):
             elif path == "/api/miniapp/command":
                 payload = request.post_data_json
                 route.fulfill(json={"cmd": f"fixture {payload['net']} {payload['wallets']} {payload['cycles']}"})
+            elif path == "/api/wallets/export":
+                assert not url.query
+                assert request.post_data_json == {"format": "csv", "password": "fixture-password"}
+                if flags.get("reauth_fail"):
+                    route.fulfill(status=403, json={"error": "Неверный пароль", "code": "reauth_failed"})
+                else:
+                    route.fulfill(status=403, json={"error": "disabled"})
             elif "/export" in path:
                 route.fulfill(status=403, json={"error": "disabled"})
             elif path == "/api/ws/token":
@@ -152,13 +159,20 @@ def check_portal(browser):
     expect(page.locator("#uiModalInput")).to_have_value("")
     expect(page.locator("#btnExportCsv")).to_be_enabled()
     assert "/api/wallets/export" not in writes
+    flags["reauth_fail"] = True
+    page.locator("#btnExportCsv").click()
+    page.locator("#uiModalInput").fill("fixture-password")
+    page.locator("#uiModalOk").click()
+    expect(page.locator(".toast")).to_contain_text("Неверный пароль")
+    expect(page.locator("#btnExportCsv")).to_be_enabled()
+    flags["reauth_fail"] = False
     page.locator("#btnExportCsv").click()
     page.locator("#uiModalInput").fill("fixture-password")
     page.locator("#uiModalOk").click()
     expect(page.locator("#uiModalInput")).to_have_value("")
     expect(page.locator("#exportHint")).to_contain_text("недоступен")
     expect(page.locator("#btnExportCsv")).to_be_disabled()
-    assert writes.count("/api/wallets/export") == 1
+    assert writes.count("/api/wallets/export") == 2
     assert not errors, errors
     context.close()
 

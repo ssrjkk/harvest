@@ -58,6 +58,7 @@ docker compose up -d --build
 #        python3 -c "import secrets; print(secrets.token_hex(32))"
 #    PORTAL_PASSWORD_HASH — verifier отдельного пароля; см. инструкции ниже.
 #    PORTAL_ALLOW_SECRET_EXPORT=0 и PORTAL_ALLOW_TELEGRAM_SECRET_EXPORT=0.
+#    Веб-экспорт требует PORTAL_PASSWORD_HASH и повторного ввода пароля.
 
 # 3. Локальный запуск (только SSH-tunnel; публичный HTTPS — см. раздел 4)
 cd /opt/harvest/deploy

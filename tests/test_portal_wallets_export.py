@@ -371,6 +371,25 @@ class TestWalletsExportApi(PortalExportTestBase, unittest.IsolatedAsyncioTestCas
             self.assertEqual((await client.post("/api/wallets/export", json=[])).status, 400)
             self.assertEqual((await client.post("/api/wallets/export", json={"password": "\\ud800"})).status, 403)
 
+    async def test_revocation_during_reauthentication_denies_export(self):
+        daemon = _ExportDaemon()
+        daemon.export_wallets = mock.AsyncMock()
+        client, app = await self._client(daemon=daemon)
+        async with client:
+            cfg = app[api.KEY_CFG]
+            token = auth.sign_token(cfg.secret, "master", "master")
+            user = auth.read_token(cfg.secret, token)
+            client.session.cookie_jar.update_cookies({api.COOKIE_NAME: token}, URL("http://127.0.0.1"))
+
+            async def revoke_while_verifying(*args):
+                api._revoke(user["jti"], user["exp"])
+                return True
+
+            with mock.patch.object(api.asyncio, "to_thread", side_effect=revoke_while_verifying):
+                r = await client.post("/api/wallets/export", json={"password": "test-export-passphrase"})
+            self.assertEqual(r.status, 401)
+            daemon.export_wallets.assert_not_awaited()
+
     async def test_export_without_db_returns_503(self):
         client, _app = await self._client(daemon=_RaiseDaemon())
         async with client:
