@@ -779,3 +779,58 @@ class TestAtomicNetworkStart(unittest.IsolatedAsyncioTestCase):
             stop.assert_not_awaited()
             self.assertEqual(await daemon.stop_network("arc"), (True, True))
             stop.assert_awaited_once()
+
+
+    async def test_switch_drains_old_faucet_tasks_before_closing_db(self):
+        daemon = FarmDaemon("config.yaml", "unused.db")
+        daemon.config = {}
+        daemon._last_faucet_report = [{"alive": True}]
+        daemon._last_drip = {"running": True, "funded": 5}
+        entered = [asyncio.Event(), asyncio.Event()]
+        cleaned = []
+
+        async def pending(index):
+            entered[index].set()
+            try:
+                await asyncio.Future()
+            finally:
+                cleaned.append((index, daemon.current))
+
+        daemon._faucet_check_task = asyncio.create_task(pending(0))
+        daemon._drip_task = asyncio.create_task(pending(1))
+        await asyncio.gather(*(event.wait() for event in entered))
+        old = daemon.current
+
+        async def close_db():
+            self.assertEqual(cleaned, [(0, old), (1, old)])
+
+        daemon.db = mock.Mock(close=mock.AsyncMock(side_effect=close_db))
+        self.assertTrue(await daemon.switch_to("arc"))
+        self.assertIsNone(daemon._faucet_check_task)
+        self.assertIsNone(daemon._drip_task)
+        self.assertEqual(daemon._last_faucet_report, [])
+        self.assertEqual(daemon.drip_state(), {"running": False, "at": None, "funded": 0, "failed": 0})
+
+    async def test_drip_admission_waits_for_network_switch(self):
+        daemon = FarmDaemon("config.yaml", "unused.db")
+        daemon.config = {}
+        daemon.db = mock.AsyncMock()
+        async with daemon._mgmt:
+            task = asyncio.create_task(daemon.drip_faucet())
+            await asyncio.sleep(0)
+            self.assertFalse(task.done())
+            daemon.db = None
+        with self.assertRaises(RuntimeError):
+            await task
+
+    async def test_close_retrieves_failed_drip_task(self):
+        daemon = FarmDaemon("config.yaml", "unused.db")
+
+        async def fail():
+            raise RuntimeError("fixture")
+
+        daemon._drip_task = asyncio.create_task(fail())
+        await asyncio.sleep(0)
+        with self.assertLogs("portal.farm", level="WARNING"):
+            await daemon.close()
+        self.assertIsNone(daemon._drip_task)

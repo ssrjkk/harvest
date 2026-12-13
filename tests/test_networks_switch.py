@@ -66,6 +66,15 @@ class _NetDaemon:
         self.last_slug = slug
         return slug == "vibevibe"
 
+    async def start_network(self, slug):
+        known = await self.switch_to(slug)
+        return known, await self.start() if known else False
+
+    async def stop_network(self, slug):
+        if network_by_slug(slug) is None:
+            return False, False
+        return True, await self.stop() if slug == "vibevibe" else False
+
     async def start(self):
         self.running = True
         return True

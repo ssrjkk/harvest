@@ -187,7 +187,11 @@ class FarmDaemon:
             assert self._task is not None
             await self._task
             self._task = None
+        await self._stop_faucet_check()
+        await self._stop_drip()
         await self._shutdown_pool()
+        self._last_faucet_report = []
+        self._last_drip = {"running": False, "at": None, "funded": 0, "failed": 0}
         if self.db is not None:
             try:
                 await self.db.close()
@@ -213,6 +217,7 @@ class FarmDaemon:
     async def _start_locked(self, cycles: int) -> bool:
         if self.running:
             return False
+        await self._stop_faucet_check()
         if self.pool is None or self.pool._closed:
             # run_forever по завершении сам закрывает ресурсы пула (core/pool.py).
             # После стопа строим СВЕЖИЙ пул, иначе следующий фарм упадёт
@@ -277,6 +282,10 @@ class FarmDaemon:
         await self._task
         self._task = None
         await self._stop_cycle_watch()
+        await self._stop_faucet_check()
+        return True
+
+    async def _stop_faucet_check(self) -> None:
         if self._faucet_check_task is not None:
             self._faucet_check_task.cancel()
             try:
@@ -286,7 +295,14 @@ class FarmDaemon:
             except Exception:  # noqa: BLE001
                 logger.warning("faucet-check task failed", exc_info=True)
             self._faucet_check_task = None
-        return True
+
+    async def _stop_drip(self) -> None:
+        if self._drip_task is not None:
+            self._drip_task.cancel()
+            result = (await asyncio.gather(self._drip_task, return_exceptions=True))[0]
+            if isinstance(result, Exception):
+                logger.warning("manual drip task failed")
+            self._drip_task = None
 
     async def _shutdown_pool(self) -> None:
         """Полное закрытие ресурсов пула (необратимо). БД остаётся для статистики."""
@@ -437,18 +453,19 @@ class FarmDaemon:
         {"started": False, "running": True}. Использует transient
         NetworkManager (пул не трогаем): faucet не занимает nonce.
         """
-        if self.db is None or not isinstance(self.config, dict):
-            raise RuntimeError("БД фермы не подключена")
-        if self._drip_task is not None and not self._drip_task.done():
+        async with self._mgmt:
+            if self.db is None or not isinstance(self.config, dict):
+                raise RuntimeError("БД фермы не подключена")
+            if self._drip_task is not None and not self._drip_task.done():
+                st = self.drip_state()
+                st["started"] = False
+                return st
+            self._last_drip = {"running": True, "at": time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime()),
+                               "funded": 0, "failed": 0}
+            self._drip_task = asyncio.get_running_loop().create_task(self._drip_run())
             st = self.drip_state()
-            st["started"] = False
+            st["started"] = True
             return st
-        self._last_drip = {"running": True, "at": time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime()),
-                           "funded": 0, "failed": 0}
-        self._drip_task = asyncio.get_running_loop().create_task(self._drip_run())
-        st = self.drip_state()
-        st["started"] = True
-        return st
 
     async def _drip_run(self) -> None:
         """Фоновая доливка: ensure_balance по всем адресам батчами."""
@@ -517,13 +534,8 @@ class FarmDaemon:
             except asyncio.CancelledError:
                 pass
             self._balance_alerts_task = None
-        if self._drip_task is not None and not self._drip_task.done():
-            self._drip_task.cancel()
-            try:
-                await self._drip_task
-            except asyncio.CancelledError:
-                pass
-            self._drip_task = None
+        await self._stop_faucet_check()
+        await self._stop_drip()
         await self._shutdown_pool()
         if self.db is not None:
             await self.db.close()
