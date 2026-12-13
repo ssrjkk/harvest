@@ -40,7 +40,7 @@ contacts:"Author:",
 hg_t:"What's inside",hg_nets:"Networks",hg_nets_v:"4 testnets · Robinhood, Flop, Arc, vibe/vibe",hg_control:"Control",hg_control_v:"Python CLI · menu · web portal · Telegram",hg_themes:"Themes / languages",hg_themes_v:"Paper · Ink · Moss · Terminal / RU · EN",hg_license:"License",hg_license_v:"MIT · read it, change it",hg_term:"Three commands to the menu",
 net_vibe_note:"— launchpad on Robinhood",net_vibe_act:"transfer · buy/sell — with signer_key",
 code_menu:"# menu: network → farm",code_dry:"# dry run, no transactions",code_portal:"# aiohttp + API + bot",code_tests:"# local check",code_publish:"# state.json → gh-pages → site field",
-sl_h:"The field — what's happening now",sl_sub:"The farm publishes a snapshot here: metrics, history and the wallet grid. The site re-reads state.json once a minute; a publish usually happens every 30 minutes. If there's no snapshot yet, the page will be empty — that's normal, not a broken site.",
+sl_h:"The field — what's happening now",sl_sub:"The farm publishes a snapshot here: metrics, history and the wallet grid. The site re-reads state.json once a minute; a publish usually happens every 30 minutes. If no snapshot is available, a clearly labeled synthetic demo is shown instead.",
 t_net:"network",k_act:"Actions",k_proc:"Processed",k_err:"Errors",k_cyc:"Cycles",k_wal:"Wallets",
 fe_t:"No data yet. When the farm publishes its first snapshot, the field will come alive. You can start it by hand:",fe_pub:"then",lg_i:"idle",lg_w:"working",lg_o:"ok",lg_e:"error",lg_r:"rest",
 ch1:"Actions / errors over history",ch2:"Wallets processed",aria_ch1:"Actions and errors chart",aria_ch2:"Wallets processed chart",tw:"Top wallets",ch:"Cycle history",nets_h:"Networks",
@@ -249,6 +249,8 @@ function paintPill(a,b){
   const s=a;
   const L=lang==="en"?{off:"stopped",pause:"paused",on:"running"}:{off:"стоп",pause:"пауза",on:"работает"};
   if(!s){dot.className="dot mut";txt.textContent=lang==="en"?"offline":"офлайн";return;}
+  const timestamp=Date.parse(String(s.updated_at||"").replace(" ","T").replace(" UTC","Z").replace("UTC","Z"));
+  if(!Number.isFinite(timestamp)||Date.now()-timestamp>45*60*1000){dot.className="dot mut";txt.textContent=lang==="en"?"stale":"устарело";return;}
   const pool=s.pool||{};
   if(!s.running){dot.className="dot mut";txt.textContent=L.off;}
   else if(pool.paused){dot.className="dot pau";txt.textContent=L.pause;}

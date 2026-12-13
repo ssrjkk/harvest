@@ -17,6 +17,19 @@ const FALLBACK_NETS=[
  {slug:"flop",name:"Flop Labs",chain_id:99999,currency:"FLOP",faucet:"",explorer:"",tagline:{ru:"Launchpad Flop Labs",en:"Flop Labs launchpad"},description:{ru:"Платформа запуска токенов. Активности: compute, validate, stake — отрабатываются контрактными вызовами.",en:"Token launch platform. Activities: compute, validate, stake via contract calls."},rewards:{ru:"Заглушка · наград не обещаем",en:"Stub · no rewards promised"},activities:{ru:["Compute / validate / stake","Трансферы"],en:["Compute / validate / stake","Transfers"]}},
  {slug:"arc",name:"Arc (Minara.Fun)",chain_id:5042002,currency:"ARC",faucet:"",explorer:"https://explorer.testnet.arc.network",tagline:{ru:"Launchpad Minara.Fun",en:"Minara.Fun launchpad"},description:{ru:"Платформа с запуском токенов, торговлей и ликвидностью. Активности: launch, trade, add_liquidity.",en:"Token launches, trading and liquidity. Activities: launch, trade, add_liquidity."},rewards:{ru:"Правила платформы · без гарантий",en:"Platform rules · no guarantees"},activities:{ru:["Запуск / торговля / добавление ликвидности","Трансферы"],en:["Launch / trade / add liquidity","Transfers"]}}
 ];
+// Synthetic, deterministic fixture: never published as state.json or presented as live.
+const DEMO_HISTORY = Array.from({length:8},(_,i)=>({
+  id:8-i, duration_s:42+i*3, wallets:48, errors:i%3+1, actions_ok:140-i*5
+}));
+const DEMO_STATE = {
+  running:false, network:"robinhood", wallet_count:48, updated_at:"—",
+  health_factor:0.94,
+  pool:{actions:DEMO_HISTORY.reduce((a,h)=>a+h.actions_ok,0),
+    errors:DEMO_HISTORY.reduce((a,h)=>a+h.errors,0),processed:384,cycles:8,dropped:0},
+  db:{cycles:8}, history:DEMO_HISTORY,
+  wallet_cells:{n:48,cells:"oooooooooooroiioooooooeoooooowroooooooiioooooooo",details:[]},
+  top_wallets:[{n:4,actions:24},{n:12,actions:22},{n:21,actions:20}]
+};
 let gridPainted=false;
 const _noMotion=()=>typeof matchMedia!=="undefined"&&matchMedia("(prefers-reduced-motion: reduce)").matches;
 const _hasRAF=()=>typeof requestAnimationFrame==="function";
@@ -75,31 +88,29 @@ function lastCycleText(hist){
 }
 function renderLive(s){
   document.body.classList.remove("is-loading");
-  if(!s){
-    const retryBtn='<button class="btn small" id="liveRetry" type="button">'+(lang==="en"?"retry":"повторить")+"</button>";
-    const la=$("#liveAlert");
-    if(la)la.innerHTML='<div class="alert" role="alert">'+(lang==="en"?"No snapshot yet.":"Снимка пока нет.")+" "+retryBtn+"</div>";
+  const demo=!s;
+  if(demo)s=DEMO_STATE;
+  const la=$("#liveAlert");
+  if(la){
+    la.innerHTML=demo?'<div class="alert">'+(lang==="en"
+      ?"DEMO · Synthetic sample. No live telemetry is available. Values are illustrative, not measured."
+      :"ДЕМО · Синтетический пример. Живая телеметрия недоступна. Значения условные, не измеренные.")
+      +' <button class="btn small" id="liveRetry" type="button">'+(lang==="en"?"retry":"повторить")+'</button></div>':"";
     const rb=$("#liveRetry");
     if(rb)rb.addEventListener("click",()=>{hv.refreshState().catch(()=>{});});
-    const fe=$("#fieldEmpty");if(fe)fe.hidden=false;
-    const fg=$("#fieldGrid");if(fg)fg.style.display="none";
-    const fl=$("#fieldLegend");if(fl)fl.style.display="none";
-    const nets=$("#nets");if(nets)nets.innerHTML=FALLBACK_NETS.map(netCard).join("");
-    const lc=$("#lastCycle");if(lc)lc.hidden=true;
-    paintTicker(null);
-    setPill("mut",lang==="en"?"offline":"офлайн");return;
   }
-  const la=$("#liveAlert");if(la)la.innerHTML="";
   // Протухший снимок — не «всё ок»: стенд молчит дольше обычной паузы
   // публикации (30 мин + запас). Непарсируемая дата — без баннера.
   const sa=$("#staleAlert");
+  let stale=false;
   if(sa){
     let age=-1;
     try{
       const t=Date.parse(String(s.updated_at||"").replace(" ","T").replace(" UTC","Z").replace("UTC","Z"));
       age=isFinite(t)?Date.now()-t:-1;
     }catch(e){age=-1;}
-    if(age>15*60*1000){
+    stale=!demo&&(age<0||age>45*60*1000);
+    if(stale){
       sa.hidden=false;
       sa.innerHTML='<div class="alert" role="alert">'+esc(lang==="en"
         ?"Stale data: snapshot "+(s.updated_at||"—")+" — the rig is silent."
@@ -120,11 +131,12 @@ function renderLive(s){
   const dot=$("#dot"),st=$("#status");
   const Lst=lang==="en"?{off:"stopped",pause:"paused",on:"running"}:{off:"стоп",pause:"пауза",on:"работает"};
   if(dot&&st){
-    if(!s.running){dot.className="dot mut";st.textContent=Lst.off;setPill("mut",Lst.off);}
+    if(demo||stale){dot.className="dot mut";st.textContent=demo?"DEMO":(lang==="en"?"stale":"устарело");setPill("mut",st.textContent);}
+    else if(!s.running){dot.className="dot mut";st.textContent=Lst.off;setPill("mut",Lst.off);}
     else if(pool.paused){dot.className="dot pau";st.textContent=Lst.pause;setPill("pau",Lst.pause);}
     else{dot.className="dot on";st.textContent=Lst.on;setPill("on",Lst.on);}
   }
-  const term=$("#term");if(term)term.classList.toggle("live",!!s.running&&!pool.paused);
+  const term=$("#term");if(term)term.classList.toggle("live",!demo&&!stale&&!!s.running&&!pool.paused);
   el("net",s.network||"—");
   const hf=$("#health");if(hf){const h=Number(s.health_factor);hf.textContent=isFinite(h)?h.toFixed(2):"—";}
   el("updated",(lang==="en"?"updated: ":"обновлено: ")+(s.updated_at||"—"));
@@ -144,13 +156,13 @@ function renderLive(s){
   const fl=$("#fieldLegend");if(fl)fl.style.display=cells?"":"none";
   renderGrid(cells,nWallets,!!s.running);
   // Графики — только из history (state.json ключа chart не несёт).
-  live.actions=hist0.map(c=>c.actions_ok||0).slice(-60);
-  live.errors=hist0.map(c=>c.errors||0).slice(-60);
-  live.proc=hist0.map(c=>c.wallets||0).slice(-60);
+  live.actions=hist0.slice(0,60).reverse().map(c=>c.actions_ok||0);
+  live.errors=hist0.slice(0,60).reverse().map(c=>c.errors||0);
+  live.proc=hist0.slice(0,60).reverse().map(c=>c.wallets||0);
   drawLive();
   const tw=$("#tWallets");
   if(tw)tw.innerHTML=(s.top_wallets||[]).map((w,i)=>
-    `<tr><td class="num" style="color:var(--muted)">#${w.n??i+1}</td><td class="num">${fmt(w.actions)}</td></tr>`).join("")
+    `<tr><td class="num" style="color:var(--muted)">#${esc(w.n??i+1)}</td><td class="num">${fmt(w.actions)}</td></tr>`).join("")
     ||'<tr><td colspan="2" class="note">—</td></tr>';
   const th=$("#tHistory");
   if(th)th.innerHTML=(s.history||[]).map(c=>{const e=c.errors||0;
@@ -200,7 +212,9 @@ function netCard(n,cur){
     return v||"";
   };
   const acts=(pick(n.activities,n.activities_en)||[]).map(a=>"<li>"+esc(a)+"</li>").join("");
-  const links=[n.faucet?'<a href="'+esc(n.faucet)+'" target="_blank" rel="noopener">faucet</a>':"",n.explorer?'<a href="'+esc(n.explorer)+'" target="_blank" rel="noopener">explorer</a>':""].filter(Boolean).join(" · ");
+  const safeUrl=value=>{try{const u=new URL(value);return u.protocol==="https:"&&!u.username&&!u.password?u.href:"";}catch(e){return "";}};
+  const faucet=safeUrl(n.faucet),explorer=safeUrl(n.explorer);
+  const links=[faucet?'<a href="'+esc(faucet)+'" target="_blank" rel="noopener">faucet</a>':"",explorer?'<a href="'+esc(explorer)+'" target="_blank" rel="noopener">explorer</a>':""].filter(Boolean).join(" · ");
   return `<div class="net"><div><span class="name">${esc(n.name)}</span>${cur?' <span class="cur">'+(lang==="en"?"current":"текущая")+"</span>":""}</div>
     <div class="meta">chain ${esc(n.chain_id)} · ${esc(n.currency)}</div>
     <div class="tag">${esc(pick(n.tagline,n.tagline_en))}</div>
@@ -245,9 +259,9 @@ function lineChart(cv,series){
   x.clearRect(0,0,W,H);x.strokeStyle=grid;
   for(let i=1;i<4;i++){const y=6+(i/4)*(H-12);x.beginPath();x.moveTo(6,y);x.lineTo(W-6,y);x.stroke();}
   const cols=[acc,amb];
+  const max=Math.max(1,...series.flat()),min=Math.min(0,...series.flat());
   series.forEach((data,si)=>{
     if(!data||data.length<2){return;}
-    const max=Math.max(...data,1),min=Math.min(...data,0);
     const px=i=>6+(i/(data.length-1))*(W-12);
     const py=v=>H-6-((v-min)/Math.max(max-min,1e-9))*(H-12);
     x.beginPath();data.forEach((v,i)=>i?x.lineTo(px(i),py(v)):x.moveTo(px(i),py(v)));
@@ -268,7 +282,7 @@ window.addEventListener("hv:state",e=>{renderLive(e.detail);});
 if(hv.stateReady)renderLive(window.hvLast);
 window.addEventListener("offline",()=>{
   const el=$("#liveAlert");
-  if(el)el.innerHTML='<div class="alert" role="alert">'+(lang==="en"?"offline":"офлайн")+'</div>';
+  if(el)renderLive(null);
 });
 let _rzT=0;
 window.addEventListener("resize",()=>{clearTimeout(_rzT);_rzT=setTimeout(()=>{drawLive();},150);});
@@ -337,7 +351,7 @@ if(gridEl)gridEl.addEventListener("keydown",function(e){
   var cols=1;
   try{
     var top=list[0].offsetTop;
-    for(var i=1;i<list.length;i++){if(list[i].offsetTop!==top)break;cols=i;}
+    for(var i=1;i<list.length;i++){if(list[i].offsetTop!==top)break;cols=i+1;}
   }catch(_){cols=1;}
   var cur=list.indexOf(cells()[sel]);
   if(cur<0)cur=0;
