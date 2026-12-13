@@ -70,6 +70,86 @@ class TestBreaker(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(await br.call(ok), 1)
 
+    async def test_late_closed_success_does_not_reopen_circuit(self):
+        br = CircuitBreaker(_cfg(failure_threshold=1, recovery_timeout_s=60))
+        entered, release = asyncio.Event(), asyncio.Event()
+
+        async def slow_success():
+            entered.set()
+            await release.wait()
+            return 1
+
+        async def fail():
+            raise RuntimeError("down")
+
+        task = asyncio.create_task(br.call(slow_success))
+        await entered.wait()
+        with self.assertRaises(RuntimeError):
+            await br.call(fail)
+        release.set()
+        self.assertEqual(await task, 1)
+        self.assertEqual(await br.state(), "open")
+        self.assertEqual((await br.snapshot())["opens"], 1)
+
+    async def test_cancelled_half_open_probe_releases_slot(self):
+        br = CircuitBreaker(_cfg(failure_threshold=1))
+
+        async def fail():
+            raise RuntimeError("down")
+
+        with self.assertRaises(RuntimeError):
+            await br.call(fail)
+        br._opened_at -= 1
+        entered = asyncio.Event()
+
+        async def pending():
+            entered.set()
+            await asyncio.Future()
+
+        task = asyncio.create_task(br.call(pending))
+        await entered.wait()
+        with self.assertRaises(CircuitOpenError):
+            await br.call(pending)
+        task.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await task
+        self.assertEqual(await br.state(), "half-open")
+
+        async def ok():
+            return "up"
+
+        self.assertEqual(await br.call(ok), "up")
+        self.assertEqual(await br.state(), "closed")
+
+    async def test_half_open_waits_for_inflight_probe_and_ignores_late_success(self):
+        br = CircuitBreaker(_cfg(failure_threshold=1, half_open_probes=2))
+
+        async def fail():
+            raise RuntimeError("down")
+
+        with self.assertRaises(RuntimeError):
+            await br.call(fail)
+        br._opened_at -= 1
+        entered, release = asyncio.Event(), asyncio.Event()
+
+        async def pending_failure():
+            entered.set()
+            await release.wait()
+            raise RuntimeError("still down")
+
+        async def ok():
+            return 1
+
+        task = asyncio.create_task(br.call(pending_failure))
+        await entered.wait()
+        self.assertEqual(await br.call(ok), 1)
+        self.assertEqual(await br.state(), "half-open")
+        release.set()
+        with self.assertRaises(RuntimeError):
+            await task
+        self.assertEqual(await br.state(), "open")
+        self.assertEqual((await br.snapshot())["opens"], 2)
+
     async def test_retryable_predicate(self):
         calls = 0
 

@@ -30,7 +30,7 @@ class CircuitOpenError(RuntimeError):
 
 
 class CircuitBreaker:
-    """Потокобезопасный брейкер одного downstream-ресурса."""
+    """Circuit breaker for concurrent tasks on one asyncio event loop."""
 
     def __init__(self, config: BreakerConfig, name: str = "default") -> None:
         config.validate()
@@ -41,6 +41,7 @@ class CircuitBreaker:
         self._failures = 0
         self._opened_at = 0.0
         self._probes_in_flight = 0
+        self._generation = 0
         self.opens = 0
         self.rejected = 0
 
@@ -52,6 +53,7 @@ class CircuitBreaker:
     async def _maybe_half_open_locked(self, now: float) -> None:
         if self._state == OPEN and now - self._opened_at >= self.cfg.recovery_timeout_s:
             self._state = HALF_OPEN
+            self._generation += 1
             self._probes_in_flight = 0
 
     async def call(self, fn: Callable[[], Awaitable[T]]) -> T:
@@ -67,34 +69,46 @@ class CircuitBreaker:
                     self.rejected += 1
                     raise CircuitOpenError(f"circuit {self.name} probe budget spent")
                 self._probes_in_flight += 1
+            generation = self._generation
         try:
             result = await fn()
         except asyncio.CancelledError:
+            await self._record_result(generation, "cancelled")
             raise
         except Exception:
-            await self._record_failure()
+            await self._record_result(generation, "failure")
             raise
-        await self._record_success()
+        await self._record_result(generation, "success")
         return result
 
-    async def _record_failure(self) -> None:
-        async with self._lock:
-            if self._state == HALF_OPEN:
-                self._state = OPEN
-                self._opened_at = time.monotonic()
-                self.opens += 1
-                return
-            self._failures += 1
-            if self._failures >= self.cfg.failure_threshold:
-                self._state = OPEN
-                self._opened_at = time.monotonic()
-                self.opens += 1
+    def _open_locked(self) -> None:
+        self._state = OPEN
+        self._opened_at = time.monotonic()
+        self._generation += 1
+        self._probes_in_flight = 0
+        self.opens += 1
 
-    async def _record_success(self) -> None:
+    async def _record_result(self, generation: int, outcome: str) -> None:
         async with self._lock:
-            self._failures = 0
-            self._state = CLOSED
-            self._probes_in_flight = 0
+            # Late completions from a prior state cannot close/reopen this one.
+            if generation != self._generation:
+                return
+            if self._state == HALF_OPEN:
+                self._probes_in_flight -= 1
+                if outcome == "failure":
+                    self._open_locked()
+                elif outcome == "success" and self._probes_in_flight == 0:
+                    self._state = CLOSED
+                    self._failures = 0
+                    self._generation += 1
+                # A cancelled probe releases its slot, but cannot prove recovery.
+                return
+            if outcome == "failure":
+                self._failures += 1
+                if self._failures >= self.cfg.failure_threshold:
+                    self._open_locked()
+            elif outcome == "success":
+                self._failures = 0
 
     async def snapshot(self) -> dict[str, Any]:
         async with self._lock:
