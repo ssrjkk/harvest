@@ -12,7 +12,8 @@ from core.run_store import MAX_REPORT_BYTES, MAX_REPORT_STEPS, recent_runs, save
 
 
 def report(status="pass"):
-    return {"schema_version": 1, "run_id": str(uuid4()), "status": status, "steps": []}
+    steps = [{"step": "fixture", "status": "pass", "evidence": {"observed": True}}] if status == "pass" else []
+    return {"schema_version": 1, "run_id": str(uuid4()), "status": status, "steps": steps}
 
 
 def test_missing_history_does_not_create_file(tmp_path):
@@ -143,4 +144,39 @@ def test_archived_id_must_match_row(tmp_path):
     with closing(sqlite3.connect(path)) as db, db:
         db.execute("UPDATE qa_runs SET report = ?", (json.dumps(report()),))
     with pytest.raises(ValueError, match="ID mismatch"):
+        recent_runs(path)
+
+
+@pytest.mark.parametrize("constraint", ["", ", UNIQUE(run_id, report)", ", UNIQUE(report)"])
+def test_legacy_archive_without_unique_run_id_rejected(tmp_path, constraint):
+    path = tmp_path / "legacy.db"
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("CREATE TABLE qa_runs (seq INTEGER PRIMARY KEY, run_id TEXT, report TEXT" + constraint + ")")
+        item = report()
+        db.execute("INSERT INTO qa_runs (run_id, report) VALUES (?, ?)", (item["run_id"], json.dumps(item)))
+        db.execute("INSERT INTO qa_runs (run_id, report) VALUES (?, ?)",
+                   (item["run_id"], json.dumps(item | {"reason": "duplicate"})))
+    original = path.read_bytes()
+    with pytest.raises(ValueError, match="Not a Harvest"):
+        recent_runs(path)
+    with pytest.raises(ValueError, match="Not a Harvest"):
+        save_run(path, report())
+    assert path.read_bytes() == original
+
+
+@pytest.mark.parametrize("steps", [
+    [], [{}], [{"status": "pass", "evidence": {}}],
+    [{"status": "fail", "evidence": {"observed": True}}],
+])
+def test_pass_without_passing_evidence_rejected_on_write_and_read(tmp_path, steps):
+    path = tmp_path / "qa.db"
+    item = report()
+    invalid = item | {"steps": steps}
+    with pytest.raises(ValueError, match="Passing report requires"):
+        save_run(path, invalid)
+    assert not path.exists()
+    save_run(path, item)
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("UPDATE qa_runs SET report = ?", (json.dumps(invalid),))
+    with pytest.raises(ValueError, match="Passing report requires"):
         recent_runs(path)

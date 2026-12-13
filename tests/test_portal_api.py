@@ -1037,7 +1037,10 @@ class TestQaArchive(PortalApiTest, unittest.IsolatedAsyncioTestCase):
             self.assertFalse(path.exists())
             for limit in ("abc", "0", "101"):
                 self.assertEqual((await client.get("/api/qa/runs?limit=" + limit)).status, 400)
-            report = {"schema_version": 1, "run_id": str(uuid4()), "status": "pass", "steps": []}
+            report = {
+                "schema_version": 1, "run_id": str(uuid4()), "status": "pass",
+                "steps": [{"step": "fixture", "status": "pass", "evidence": {"observed": True}}],
+            }
             save_run(path, report)
             before = path.read_bytes()
             response = await client.get("/api/qa/runs?limit=1&path=ignored")

@@ -31,7 +31,16 @@ def _check_archive(db: sqlite3.Connection, *, allow_empty: bool = False) -> None
     if objects == [("qa_runs", "table")]:
         columns = db.execute("PRAGMA table_info(qa_runs)").fetchall()
         if [column[1] for column in columns] == ["seq", "run_id", "report"]:
-            return
+            # A legacy archive must actually enforce unique run IDs, not just
+            # have the expected column names. Reject malformed archives intact.
+            unique_id = db.execute("""
+                SELECT 1 FROM pragma_index_list('qa_runs') AS idx
+                WHERE idx."unique" = 1 AND idx.partial = 0
+                  AND (SELECT count(*) FROM pragma_index_info(idx.name)) = 1
+                  AND EXISTS (SELECT 1 FROM pragma_index_info(idx.name) WHERE name = 'run_id')
+            """).fetchone()
+            if unique_id:
+                return
     raise ValueError("Not a Harvest QA archive")
 
 
@@ -52,6 +61,10 @@ def _encode_report(report: dict) -> str:
         raise ValueError("Invalid report steps")
     if any(not isinstance(step, dict) or not isinstance(step.get("evidence", {}), dict) for step in steps):
         raise ValueError("Invalid step evidence")
+    if status == "pass" and (not steps or any(
+        step.get("status") != "pass" or not step.get("evidence") for step in steps
+    )):
+        raise ValueError("Passing report requires passing steps with evidence")
     payload = json.dumps(report, ensure_ascii=False, allow_nan=False)
     if len(payload.encode("utf-8")) > MAX_REPORT_BYTES:
         raise ValueError("Report too large")
