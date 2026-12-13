@@ -26,6 +26,20 @@ def _hmac_sha256(key: bytes, data: bytes) -> bytes:
     return hmac.new(key, data, hashlib.sha256).digest()
 
 
+class TestPasswordHash(unittest.TestCase):
+    def test_salted_case_sensitive_verifier(self):
+        password = "Distinct portal password"
+        verifier = auth.make_password_hash(password)
+        self.assertTrue(auth.valid_password_hash(verifier))
+        self.assertNotEqual(verifier, auth.make_password_hash(password))
+        self.assertTrue(auth.verify_password_hash(verifier, password))
+        self.assertFalse(auth.verify_password_hash(verifier, password.lower()))
+        self.assertFalse(auth.verify_password_hash("invalid", password))
+        self.assertFalse(auth.valid_password_hash("invalid"))
+        with self.assertRaises(ValueError):
+            auth.make_password_hash("short")
+
+
 class TestIdToken(unittest.TestCase):
     _ISS = "https://accounts.google.com"
 

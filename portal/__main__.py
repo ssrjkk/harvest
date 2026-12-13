@@ -15,6 +15,7 @@ import signal
 from aiohttp import web
 
 from portal.api import create_app
+from portal.auth import valid_password_hash
 from portal.config import PortalConfig, validate_master_key
 from portal.farm import FarmDaemon
 
@@ -120,16 +121,19 @@ async def main() -> None:
         raise SystemExit("PORTAL_SECRET не задан — без него портал не стартует.")
     if len(cfg.secret) < 16:
         raise SystemExit("PORTAL_SECRET слишком короткий (минимум 16 символов).")
-    if not _is_loopback_address(cfg.host) and not (cfg.google_enabled() or cfg.master_key or cfg.telegram_token):
+    if cfg.password_hash and not valid_password_hash(cfg.password_hash):
+        raise SystemExit("Invalid PORTAL_PASSWORD_HASH; generate a scrypt-v1 verifier")
+    has_password = cfg.password_login and bool(cfg.password_hash or cfg.master_key)
+    if not _is_loopback_address(cfg.host) and not (cfg.google_enabled() or has_password or cfg.telegram_token):
         # Fail-closed: портал, открытый в сеть, обязан иметь хоть один способ
         # входа (Google/пароль/Telegram). Иначе это «открытый» инстанс с
         # доступными default-deny-страницами, но без единого метода логина.
         raise SystemExit(
             f"PORTAL_HOST={cfg.host!r}: портал открывается в сеть, но не настроен ни один "
             "способ входа. Задайте GOOGLE_CLIENT_ID/GOOGLE_CLIENT_SECRET, "
-            "FARMER_MASTER_KEY или TELEGRAM_BOT_TOKEN — либо bind на 127.0.0.1."
+            "PORTAL_PASSWORD_HASH / FARMER_MASTER_KEY или TELEGRAM_BOT_TOKEN — либо bind на 127.0.0.1."
         )
-    if (cfg.google_enabled() or cfg.master_key) and not cfg.public_base_url:
+    if (cfg.google_enabled() or has_password) and not cfg.public_base_url:
         logger.warning("public_base_url не задан: вход/Google-re-direct и Mini App будут работать не полностью")
     if cfg.open_access:
         logger.warning("PORTAL_OPEN_ACCESS включён: любой Google/TG-аккаунт получит доступ к ферме!")
@@ -155,14 +159,14 @@ async def main() -> None:
         cfg.port,
         cfg.cookie_secure,
         cfg.trust_proxy,
-        "google" if cfg.google_enabled() else ("password" if cfg.master_key else "none"),
+        "google" if cfg.google_enabled() else ("password" if has_password else "none"),
     )
 
     if cfg.google_enabled():
         redirect = cfg.google_redirect_uri or f"{cfg.public_base_url}/auth/google/callback"
         logger.info("Google OAuth: redirect_uri=%s, allow=%s", redirect, cfg.google_allow_emails or "any")
-    elif cfg.master_key:
-        logger.info("Логин: мастер-ключ (пароль)")
+    elif has_password:
+        logger.info("Логин: пароль портала")
     else:
         logger.warning("Нет ни Google, ни пароля — вход в веб не настроен")
 

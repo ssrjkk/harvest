@@ -107,7 +107,7 @@ def _restrict(path: Path) -> None:
 def resolve_master_key(config: dict, ignore_env: bool = False, db_path: str | None = None) -> bytes:
     """Возвращает 32-байтовый master-ключ. Raises MasterKeyError при любом сбое.
 
-    Приоритет: env FARMER_MASTER_KEY > файл database.master_key > master.key
+    Приоритет: env HARVEST_DB_MASTER_KEY > FARMER_MASTER_KEY > файл database.master_key > master.key
     рядом с БД. Файл создаётся автоматически, если его нет.
 
     db_path — путь к БД, которую ключ защищает. Если кандидатов несколько,
@@ -121,18 +121,18 @@ def resolve_master_key(config: dict, ignore_env: bool = False, db_path: str | No
     Никогда не возвращает None: потеря/порча ключа — критическая ошибка,
     а не повод незаметно вернуться к открытому тексту (fail-closed).
     """
-    env = None if ignore_env else os.environ.get("FARMER_MASTER_KEY")
+    env = None if ignore_env else (os.environ.get("HARVEST_DB_MASTER_KEY") or os.environ.get("FARMER_MASTER_KEY"))
     if env:
         raw = env[2:] if env.startswith(("0x", "0X")) else env
         try:
             key = bytes.fromhex(raw)
         except ValueError:
-            raise MasterKeyError("FARMER_MASTER_KEY не является hex-строкой") from None
+            raise MasterKeyError("Master key environment variable не является hex-строкой") from None
         if len(key) != 32:
-            raise MasterKeyError("FARMER_MASTER_KEY должен быть ровно 32 байта (64 hex)")
+            raise MasterKeyError("Master key environment variable должен быть ровно 32 байта (64 hex)")
         _require_crypto()
         logger.warning(
-            "FARMER_MASTER_KEY задан через env: переменные окружения видны другим "
+            "Master key задан через env: переменные окружения видны другим "
             "процессам пользователя и могут утечь в логи/дампы/CI. Для production "
             "предпочтите файл database.master_key (0600) или KMS/keyring."
         )

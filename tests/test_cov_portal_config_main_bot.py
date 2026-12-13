@@ -364,6 +364,7 @@ class TestMain(unittest.IsolatedAsyncioTestCase):
         cfg.farm_config = "config.yaml"
         cfg.db_path = "farming_state.db"
         cfg.master_key = kw.get("master_key", "")
+        cfg.password_hash = kw.get("password_hash", "")
         cfg.telegram_token = kw.get("telegram_token", "")
         cfg.public_base_url = kw.get("public_base_url", "")
         cfg.open_access = kw.get("open_access", False)

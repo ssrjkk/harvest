@@ -12,7 +12,9 @@
     TELEGRAM_BOT_TOKEN      — токен бота (BotFather)
     TELEGRAM_ALLOW_IDS      — разрешённые Telegram user_id (default-deny)
     TELEGRAM_OWNER_ID       — user_id владельца (панель /admin), default 397602448
-    FARMER_MASTER_KEY       — мастер-ключ фармера (пароль для веба)
+    FARMER_MASTER_KEY       — legacy: мастер-ключ фармера (пароль для веба)
+    HARVEST_DB_MASTER_KEY   — отдельный ключ БД (64 hex, не используется для входа)
+    PORTAL_PASSWORD_HASH   — отдельный scrypt verifier пароля веб-входа
     PORTAL_OPEN_ACCESS=1    — сознательно разрешить любой Google-аккаунт/Telegram
     PORTAL_PASSWORD_LOGIN=1 — разрешить вход по мастер-ключу (default 1)
     PORTAL_ALLOW_PASSWORD_HTTP=1 — разрешить пароль поверх HTTP (ТОЛЬКО dev)
@@ -155,7 +157,9 @@ class PortalConfig:
                     self.telegram_allow_ids.append(int(_s))
                 except ValueError:
                     continue
-        self.master_key: str = os.environ.get("FARMER_MASTER_KEY", "").strip()
+        self.password_hash: str = os.environ.get("PORTAL_PASSWORD_HASH", "").strip()
+        separated = bool(self.password_hash or os.environ.get("HARVEST_DB_MASTER_KEY"))
+        self.master_key: str = "" if separated else os.environ.get("FARMER_MASTER_KEY", "").strip()
 
         self.open_access: bool = _env_flag("PORTAL_OPEN_ACCESS", default=False)
         self.password_login: bool = _env_flag("PORTAL_PASSWORD_LOGIN", default=True)

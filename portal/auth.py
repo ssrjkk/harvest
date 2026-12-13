@@ -159,6 +159,34 @@ def check_master_key(actual: str, given: str) -> bool:
     return hmac.compare_digest(actual.encode("utf-8"), given.encode("utf-8"))
 
 
+# Fixed parameters: the verifier cannot request an unbounded memory cost.
+_PASSWORD_HASH = re.compile(r"^scrypt-v1\$([0-9a-f]{32})\$([0-9a-f]{64})$")
+
+
+def valid_password_hash(verifier: str) -> bool:
+    return bool(_PASSWORD_HASH.fullmatch(verifier))
+
+
+def _password_digest(password: str, salt: bytes) -> bytes:
+    return hashlib.scrypt(password.encode("utf-8"), salt=salt, n=32768, r=8, p=3,
+                          maxmem=64 * 1024 * 1024, dklen=32)
+
+
+def make_password_hash(password: str) -> str:
+    """Generate a salted verifier locally; the password itself is not stored."""
+    if len(password) < 12:
+        raise ValueError("Portal password must be at least 12 characters")
+    salt = secrets.token_bytes(16)
+    return f"scrypt-v1${salt.hex()}${_password_digest(password, salt).hex()}"
+
+
+def verify_password_hash(verifier: str, password: str) -> bool:
+    match = _PASSWORD_HASH.fullmatch(verifier)
+    if match is None:
+        return False
+    return hmac.compare_digest(_password_digest(password, bytes.fromhex(match[1])), bytes.fromhex(match[2]))
+
+
 def _hmac_sha256(key: bytes, data: bytes) -> bytes:
     return hmac.new(key, data, hashlib.sha256).digest()
 

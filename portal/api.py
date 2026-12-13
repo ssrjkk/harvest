@@ -355,7 +355,7 @@ def _password_login_allowed(request: web.Request) -> tuple[bool, str]:
     cfg: PortalConfig = request.app[KEY_CFG]
     if not cfg.password_login:
         return False, "Вход по паролю отключён в конфигурации"
-    if not cfg.master_key:
+    if not (cfg.password_hash or cfg.master_key):
         return False, "master key не задан"
     if _is_https(request) or cfg.allow_insecure_password:
         return True, ""
@@ -415,7 +415,7 @@ async def api_me(request: web.Request) -> web.Response:
             "name": user.get("name", "") if user else "",
             "sub": user.get("sub", "") if user else "",
             "google": cfg.google_enabled() and bool(cfg.google_allow_emails or cfg.open_access),
-            "password": bool(cfg.password_login and cfg.master_key),
+            "password": bool(cfg.password_login and (cfg.password_hash or cfg.master_key)),
         }
     )
 
@@ -441,7 +441,11 @@ async def api_login_password(request: web.Request) -> web.Response:
     password = str(body.get("password", ""))
     if not password or len(password) > _MAX_PASSWORD_LEN:
         return _json({"error": "Неверный пароль"}, status=401)
-    if not auth.check_master_key(cfg.master_key, password):
+    if cfg.password_hash:
+        password_ok = await asyncio.to_thread(auth.verify_password_hash, cfg.password_hash, password)
+    else:
+        password_ok = auth.check_master_key(cfg.master_key, password)
+    if not password_ok:
         _note_login_fail(ip)
         _note_global_login_fail()
         logger.warning("[AUDIT] login-fail ip=%s", logsafe(ip))

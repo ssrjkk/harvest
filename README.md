@@ -56,6 +56,24 @@ The portal runs on http://127.0.0.1:8080. Configure `PORTAL_SECRET`,
 `TELEGRAM_BOT_TOKEN`, `FARMER_MASTER_KEY` and `WALLETS_KEY` through environment
 variables. Never commit wallet keys or bot tokens.
 
+### Separate web authentication from database encryption
+
+For existing installations, back up the database and preserve the exact current
+encryption key; do **not** generate a replacement key for an encrypted database.
+Set `HARVEST_DB_MASTER_KEY` to that 64-hex key, or keep the existing key file.
+Generate a verifier locally using a separate strong passphrase:
+
+```bash
+python -c "from getpass import getpass; from portal.auth import make_password_hash; print(make_password_hash(getpass('Portal password: ')))"
+```
+
+Set `PORTAL_PASSWORD_HASH` to the resulting entire string. Use literal quoting
+when configuring the value in a shell (it contains dollar signs). Remove the
+legacy `FARMER_MASTER_KEY` variable after preserving the database key.
+When the separate verifier or database key variable is configured, the legacy
+master-key login is disabled. The old configuration remains supported for
+migration only; avoid it for network-facing installations.
+
 The web API's decrypted wallet export is disabled by default. For a private,
 trusted installation only, explicitly set `PORTAL_ALLOW_SECRET_EXPORT=1` and
 use HTTPS. Open-access installations cannot use this endpoint.

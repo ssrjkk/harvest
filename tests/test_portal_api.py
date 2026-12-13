@@ -249,6 +249,23 @@ class TestAuthFlow(PortalApiTest, unittest.IsolatedAsyncioTestCase):
             resp = await client.get("/api/stats")
             self.assertEqual(resp.status, 401)
 
+    async def test_separated_password_hash_login(self):
+        from unittest.mock import patch
+
+        password = "Separate portal passphrase"
+        verifier = auth.make_password_hash(password)
+        with patch.dict(os.environ, {"PORTAL_PASSWORD_HASH": verifier, "HARVEST_DB_MASTER_KEY": "ab" * 32}):
+            client, app = await self._client()
+        async with client:
+            self.assertEqual(app[api.KEY_CFG].master_key, "")
+            me = await client.get("/api/me")
+            self.assertTrue((await me.json())["password"])
+            wrong = await client.post("/api/login/password", json={"password": "ab" * 32})
+            self.assertEqual(wrong.status, 401)
+            ok = await client.post("/api/login/password", json={"password": password})
+            self.assertEqual(ok.status, 200)
+            self.assertEqual((await client.get("/api/stats")).status, 200)
+
     async def test_password_login_and_access(self):
         client, _app = await self._client()
         async with client:

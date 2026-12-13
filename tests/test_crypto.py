@@ -266,6 +266,12 @@ class TestMasterKey(unittest.TestCase, HasKeyConfigMixin):
         self.assertIsNone(crypto._sample_encrypted_seed("/nonexistent/x.db"))
         self.assertIsNone(crypto._sample_encrypted_seed("postgres://u:p@h/db"))
 
+    def test_separated_db_key_has_precedence(self):
+        from unittest.mock import patch
+
+        with patch.dict(os.environ, {"FARMER_MASTER_KEY": "ab" * 32, "HARVEST_DB_MASTER_KEY": "cd" * 32}):
+            self.assertEqual(resolve_master_key({}), bytes.fromhex("cd" * 32))
+
     def test_ignore_env_rescues_from_bad_env(self):
         os.environ["FARMER_MASTER_KEY"] = "nothex!"
         with tempfile.NamedTemporaryFile(delete=False, suffix=".key") as f:
