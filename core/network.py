@@ -63,7 +63,7 @@ except ImportError:
         _poa_middleware = None
 
 from core.database import Database, _redact_rpc_url
-from core.netdiscovery import NETWORK_REGISTRY
+from core.netdiscovery import TESTNET_CHAIN_IDS
 from core.performance import effective_rpc_threads
 
 logger = logging.getLogger(__name__)
@@ -151,7 +151,7 @@ _RETRY_HINTS = (
 
 # Only registered public testnets are permitted to receive signed transactions.
 # Arc is bundled in config_arc.yaml but not yet in the discovery registry.
-_TRANSACTION_TESTNET_IDS = frozenset({5042002, *(n.chain_id for n in NETWORK_REGISTRY)})
+_TRANSACTION_TESTNET_IDS = TESTNET_CHAIN_IDS
 
 
 class UnsafeNetworkError(RuntimeError):

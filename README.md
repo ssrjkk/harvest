@@ -25,7 +25,8 @@ misconfiguration but is not proof of a malicious RPC's identity.
 
 ## Features
 
-- Smoke, load, soak and chaos scenarios.
+- Read-only RPC smoke scenario with versioned JSON evidence.
+- Configurable load/cycle execution; formal soak and chaos scenario verdicts are not yet implemented.
 - Multi-wallet execution with configurable concurrency and cycles.
 - Multi-RPC failover, EIP-1559 fallback and faucet handling.
 - Local and published dashboards with PnL aggregates and health metrics.
@@ -90,6 +91,18 @@ export passwords. Telegram spoilers and auto-deletion are not encryption.
 Mini App export confirmations expire after five minutes, are single-use and
 are invalidated by a portal process restart. The portal is a single-process
 service; multi-worker operation would require a shared confirmation store.
+
+## Read-only RPC smoke check
+
+```bash
+python tools/run_rpc_scenario.py --config config_arc.yaml
+```
+
+The command verifies chain ID, block height and retrieval of that exact block.
+It emits a JSON run ID, per-step evidence, timings and a final verdict. Exit 0
+means pass, 1 means a failed assertion, and 2 means blocked or inconclusive.
+It does not send transactions, access wallets or prove long-term chain health.
+Only approved testnet IDs are accepted; the Flop placeholder is blocked.
 
 ## Checks
 

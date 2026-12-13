@@ -165,6 +165,10 @@ NETWORK_REGISTRY: tuple[NetworkCandidate, ...] = (
 )
 
 
+# Shared testnet-only execution policy (Arc is also shipped as a local config).
+TESTNET_CHAIN_IDS = frozenset({5042002, *(n.chain_id for n in NETWORK_REGISTRY)})
+
+
 @dataclass
 class ProbeResult:
     """Успешная проба RPC: сеть жива и отвечает."""

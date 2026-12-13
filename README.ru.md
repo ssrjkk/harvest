@@ -207,3 +207,15 @@ $env:HARVEST_LOAD=1; python -m pytest tests/test_load_opt.py -q
 - [Changelog](CHANGELOG.md)
 - [Demo](https://ssrjkk.github.io/harvest/demo.html)
 - [Docs](https://ssrjkk.github.io/harvest/docs.html)
+
+## RPC smoke: сценарий только для чтения
+
+```bash
+python tools/run_rpc_scenario.py --config config_arc.yaml
+```
+
+Проверяет chain ID, высоту и получение конкретного блока. JSON содержит ID
+прогона, время, результаты шагов и наблюдаемые значения. Код выхода: 0 —
+pass, 1 — fail, 2 — blocked/inconclusive. Кошельки и транзакции не используются;
+заглушки и неизвестные chain ID блокируются. Это не проверка контрактов,
+нагрузки или длительной стабильности сети.
