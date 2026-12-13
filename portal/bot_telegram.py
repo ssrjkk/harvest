@@ -1509,7 +1509,7 @@ async def _handle_v1(call: CallbackQuery, state: FSMContext | None, cfg: PortalC
         if not ok:
             await call.message.answer(_R.tr("cooldown", lang, n=wait))
             return True
-        wallets = await daemon.all_wallets()
+        wallets = await daemon.all_wallets(include_secrets=True)
         content, _pages = _fmt_wallets_page(wallets, page, include_secrets=True)
         await _send_keys_temp(call.message, content)
         logger.info("[AUDIT] keys user=%s page=%s", uid, page)

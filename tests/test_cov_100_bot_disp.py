@@ -115,7 +115,7 @@ class _Daemon:
     async def cycle_history(self, limit=12):
         return []
 
-    async def all_wallets(self):
+    async def all_wallets(self, *, include_secrets=False):
         return []
 
     async def wallet_balances(self, limit=20):

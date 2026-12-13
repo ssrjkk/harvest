@@ -431,6 +431,24 @@ class TestRpcHealthProxy(FarmProxyTestBase):
         self.assertEqual(await self.daemon.rpc_health(), diag)
 
 
+class TestWalletMetadata(FarmProxyTestBase):
+    async def test_metadata_and_confirmed_secret_views_keep_same_order(self):
+        await self.db.save_wallets_batch([("z", "key-z", "seed-z"), ("a", "key-a", "seed-a")])
+        with mock.patch.object(self.db, "_decrypt", side_effect=AssertionError("no decryption")) as decrypt:
+            summaries = await self.daemon.all_wallets()
+            decrypt.assert_not_called()
+        self.assertEqual(summaries, [
+            {"address": "a", "total_actions": 0}, {"address": "z", "total_actions": 0},
+        ])
+        with mock.patch.object(self.db, "get_all_wallets", return_value=[
+            {"address": "z", "private_key": "key-z", "mnemonic": "seed-z"},
+        ]):
+            secrets = await self.daemon.all_wallets(include_secrets=True)
+        self.assertEqual([row["address"] for row in secrets], ["a", "z"])
+        self.assertIsNone(secrets[0]["private_key"])
+        self.assertEqual(secrets[1]["private_key"], "key-z")
+
+
 class TestEmptyDbProxies(FarmProxyTestBase):
     """БД ещё не подключена — прокси дают пустые значения, а не 500."""
 

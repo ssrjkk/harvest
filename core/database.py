@@ -950,6 +950,13 @@ class Database:
             logger.error(f"Ошибка подсчёта кошельков: {e}")
             return 0
 
+    async def get_wallet_summaries(self) -> list[dict]:
+        """Public wallet metadata only; never select or decrypt seed columns."""
+        db = await self._connect()
+        async with db.execute("SELECT address, total_actions FROM wallets ORDER BY address") as cursor:
+            rows = await cursor.fetchall()
+        return [{"address": row[0], "total_actions": row[1]} for row in rows]
+
     async def get_all_wallets(self) -> list[dict]:
         try:
             db = await self._connect()

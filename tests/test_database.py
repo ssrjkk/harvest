@@ -66,6 +66,17 @@ class TestDatabase(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(wallets[0]["mnemonic"], "seed one two three")
         await self.db.close()
 
+    async def test_wallet_summaries_do_not_decrypt_and_are_ordered(self):
+        await self.db.init()
+        await self.db.save_wallets_batch([("z", "fixture-z", "seed-z"), ("a", "fixture-a", "seed-a")])
+        await self.db.update_wallet_health_batch({"a": (3, 2)})
+        with mock.patch.object(self.db, "_decrypt", side_effect=AssertionError("no decryption")) as decrypt:
+            summaries = await self.db.get_wallet_summaries()
+            decrypt.assert_not_called()
+        self.assertEqual(summaries, [
+            {"address": "a", "total_actions": 2}, {"address": "z", "total_actions": 0},
+        ])
+
     async def test_health_update_and_stats(self):
         if not HAS_ETH:
             self.skipTest("eth_account не установлена")

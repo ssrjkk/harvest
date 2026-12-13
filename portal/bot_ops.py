@@ -286,7 +286,7 @@ def _fmt_wallets_page(
         acts = _esc(w.get("total_actions", 0))
         lines.append(f"<b>#{i}</b> · <code>{addr}</code> · {acts} действ.")
         if include_secrets:
-            key = _esc(w.get("private_key", ""))
+            key = _esc(w.get("private_key") or "—")
             mn = _esc(w.get("mnemonic", "") or "—")
             lines.append(f"ключ: <spoiler>{key}</spoiler>")
             lines.append(f"сид: <spoiler>{mn}</spoiler>")

@@ -142,8 +142,10 @@ class HomeDaemon:
     async def wallet_count(self):
         return len(self._wallets)
 
-    async def all_wallets(self):
-        return list(self._wallets)
+    async def all_wallets(self, *, include_secrets=False):
+        if include_secrets:
+            return list(self._wallets)
+        return [{k: v for k, v in w.items() if k in {"address", "total_actions"}} for w in self._wallets]
 
     async def create_wallets(self, count):
         made = [{"address": f"0x{i:040x}"} for i in range(count)]
@@ -557,11 +559,14 @@ class TestKeysEncExport(unittest.IsolatedAsyncioTestCase):
     async def test_keys_confirm_flow(self):
         old, bt._EXPORT_AUTODELETE_S = bt._EXPORT_AUTODELETE_S, 0
         try:
-            dp = build_dispatcher(_cfg(), HomeDaemon())
+            daemon = HomeDaemon()
+            daemon.all_wallets = mock.AsyncMock(wraps=daemon.all_wallets)
+            dp = build_dispatcher(_cfg(), daemon)
             cb = dp.callback_query.handlers[0].callback
             call = _C(data="v1:wallets:keysask:1")
             await cb(call, _State())
             self.assertIn("КЛЮЧИ", call.message.edits[0][0][0])
+            daemon.all_wallets.assert_not_awaited()
             msg = _CMessage()
             call2 = _C(data="v1:wallets:keysyes:1")
             call2.message = msg
@@ -569,6 +574,7 @@ class TestKeysEncExport(unittest.IsolatedAsyncioTestCase):
                 await cb(call2, _State())
             self.assertTrue(any("[AUDIT] keys user=123" in line for line in cm.output))
             sent = msg.answers[0]
+            daemon.all_wallets.assert_awaited_once_with(include_secrets=True)
             self.assertTrue(sent[1].get("protect_content"))
             await asyncio.sleep(0.05)
             msg.bot.delete_message.assert_awaited_once()

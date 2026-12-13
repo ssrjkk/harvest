@@ -151,7 +151,7 @@ class _NetDaemon:
             {"slug": "robinhood", "name": "RH", "tagline": "", "current": False, "running": False},
         ]
 
-    async def all_wallets(self):
+    async def all_wallets(self, *, include_secrets=False):
         return list(self._wallets)
 
     async def create_wallets(self, count):

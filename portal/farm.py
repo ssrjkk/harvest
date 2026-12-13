@@ -595,11 +595,18 @@ class FarmDaemon:
             return 0
         return await self.db.count_wallets()
 
-    async def all_wallets(self) -> list[dict]:
-        """Все кошельки с расшифрованными ключами и сид-фразами (для бота/UI)."""
-        if self.db is None:
-            return []
-        return await self.db.get_all_wallets()
+    async def all_wallets(self, *, include_secrets: bool = False) -> list[dict]:
+        """Return stable metadata; only confirmed secret views opt into decryption."""
+        async with self._mgmt:
+            if self.db is None:
+                return []
+            summaries = await self.db.get_wallet_summaries()
+            if not include_secrets:
+                return summaries
+            # Keep the same page ordering even if some encrypted rows are unreadable.
+            secrets = {row["address"]: row for row in await self.db.get_all_wallets()}
+            return [row | {k: secrets.get(row["address"], {}).get(k)
+                           for k in ("private_key", "mnemonic")} for row in summaries]
 
     async def wallet_cells(self, limit: int = 100) -> tuple[str, int]:
         """Строка iwoer + всего кошельков (общий источник сайта и поля бота).
