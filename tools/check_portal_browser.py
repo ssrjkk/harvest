@@ -70,7 +70,8 @@ def fixture(context, flags, writes):
     context.add_init_script("window.WebSocket = class { constructor() { throw Error('fixture'); } };")
     context.add_init_script("""
         window.Telegram = { WebApp: {
-            initData: 'offline-fixture', colorScheme: matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark',
+            initData: 'offline-fixture',
+            colorScheme: matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark',
             ready() {}, expand() {}, onEvent() {}
         } };
     """)

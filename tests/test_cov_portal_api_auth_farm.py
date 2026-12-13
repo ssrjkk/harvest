@@ -659,6 +659,11 @@ class TestAuthRemainingBranches(unittest.TestCase):
         data = _tg_sign("t", {"user": '{"id":1}', "auth_date": "not-a-number"})
         self.assertIsNone(auth.validate_telegram_init_data("t", data))
 
+    def test_telegram_init_data_non_object_user(self):
+        for value in ("[]", "null", "123", '"text"'):
+            data = _tg_sign("t", {"user": value, "auth_date": str(int(time.time()))})
+            self.assertIsNone(auth.validate_telegram_init_data("t", data))
+
     def test_telegram_init_data_bad_user_json(self):
         data = _tg_sign("t", {"user": "{broken", "auth_date": str(int(time.time()))})
         self.assertIsNone(auth.validate_telegram_init_data("t", data))
@@ -692,6 +697,17 @@ class TestGoogleExchange(unittest.IsolatedAsyncioTestCase):
     async def test_google_exchange_missing_id_token(self):
         with self._profile(200, {"access_token": "x"}):
             self.assertIsNone(await auth.google_exchange("c", "gid", "sec", "https://x/cb"))
+
+    async def test_google_exchange_malformed_response_and_claims(self):
+        for response in (["invalid"], {"id_token": 123}):
+            with self._profile(200, response):
+                self.assertIsNone(await auth.google_exchange("c", "gid", "sec", "https://x/cb"))
+        token = _google_id_token("gid")
+        for claims in ({"email": []}, {"name": None}, {"sub": ""}, {"email": ""}):
+            with self._profile(200, {"id_token": token}):
+                parsed = {"email": "u@x.com", "name": "User", "sub": "subject"} | claims
+                with mock.patch.object(auth, "_parse_id_token", return_value=parsed):
+                    self.assertIsNone(await auth.google_exchange("c", "gid", "sec", "https://x/cb"))
 
     async def test_google_exchange_bad_id_token(self):
         with self._profile(200, {"id_token": "aaa..bbb"}):

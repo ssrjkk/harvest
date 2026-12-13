@@ -284,6 +284,14 @@ class TestTelegramInitData(unittest.TestCase):
         data += "&hash=00000000000000000000000000000000"
         self.assertIsNone(auth.validate_telegram_init_data("123:secret", data))
 
+    def test_duplicate_fields_and_non_ascii_hash_rejected(self):
+        token = "123:secret"
+        valid = self._sample(token)
+        self.assertIsNone(auth.validate_telegram_init_data(token, "user=invalid&" + valid))
+        for bad_hash in ("é" * 64, "g" * 64, "a" * 63):
+            raw = urlencode({"auth_date": str(int(time.time())), "hash": bad_hash})
+            self.assertIsNone(auth.validate_telegram_init_data(token, raw))
+
     def test_stale_init_data_rejected(self):
         stale = int(time.time()) - 8 * 24 * 3600
         data = self._sample("123:secret", auth_date=stale)

@@ -211,9 +211,12 @@ def validate_telegram_init_data(bot_token: str, init_data: str, max_age: int = 1
     """
     if not init_data:
         return None
-    items = dict(parse_qsl(init_data, keep_blank_values=True))
+    pairs = parse_qsl(init_data, keep_blank_values=True)
+    items = dict(pairs)
+    if len(items) != len(pairs):
+        return None
     received_hash = items.pop("hash", None)
-    if not received_hash:
+    if not received_hash or not re.fullmatch(r"[0-9a-f]{64}", received_hash):
         return None
     check_string = "\n".join(f"{k}={v}" for k, v in sorted(items.items()))
     secret_key = _hmac_sha256(b"WebAppData", bot_token.encode("utf-8"))
@@ -232,9 +235,10 @@ def validate_telegram_init_data(bot_token: str, init_data: str, max_age: int = 1
         return None
     user = items.get("user")
     try:
-        return json.loads(user) if user else {}
+        decoded = json.loads(user) if user else {}
     except ValueError:
         return None
+    return decoded if isinstance(decoded, dict) else None
 
 
 async def google_exchange(
@@ -272,19 +276,18 @@ async def google_exchange(
         tokens = await run_with_retry(_post, attempts=3, breaker=breaker)
     except Exception:  # noqa: BLE001 — брейкер открыт / сеть легла: тихий отказ
         return None
-    if not tokens:
+    if not isinstance(tokens, dict) or not tokens:
         return None
     id_token = tokens.get("id_token")
-    if not id_token:
+    if not isinstance(id_token, str) or not id_token:
         return None
     payload = _parse_id_token(id_token, client_id, expected_nonce=nonce)
     if payload is None:
         return None
-    return {
-        "email": payload.get("email", "").lower(),
-        "name": payload.get("name", ""),
-        "sub": payload.get("sub", ""),
-    }
+    email, name, sub = payload.get("email"), payload.get("name", ""), payload.get("sub")
+    if not all(isinstance(value, str) for value in (email, name, sub)) or not email or not sub:
+        return None
+    return {"email": email.lower(), "name": name, "sub": sub}
 
 
 def csrf_state(secret: str) -> str:
