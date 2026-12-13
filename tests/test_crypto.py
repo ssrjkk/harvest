@@ -114,6 +114,47 @@ class TestMasterKey(unittest.TestCase, HasKeyConfigMixin):
             # Повторный вызов возвращает тот же сохранённый ключ
             self.assertEqual(resolve_master_key(cfg), key)
 
+    def test_concurrent_key_creation_preserves_winner(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "master.key"
+            cfg = self.make_config(path)
+            winner = bytes(range(32))
+            real_link = os.link
+
+            def competing_link(src, dst):
+                path.write_bytes(winner)
+                return real_link(src, dst)
+
+            with mock.patch.object(crypto_mod.os, "link", side_effect=competing_link):
+                self.assertEqual(resolve_master_key(cfg), winner)
+            self.assertEqual(path.read_bytes(), winner)
+            self.assertEqual(list(Path(d).glob("*.tmp")), [])
+
+    def test_concurrent_invalid_key_is_not_replaced(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "master.key"
+            cfg = self.make_config(path)
+            real_link = os.link
+
+            def competing_link(src, dst):
+                path.write_bytes(b"invalid")
+                return real_link(src, dst)
+
+            with mock.patch.object(crypto_mod.os, "link", side_effect=competing_link):
+                with self.assertRaisesRegex(MasterKeyError, "Concurrent master key"):
+                    resolve_master_key(cfg)
+            self.assertEqual(path.read_bytes(), b"invalid")
+            self.assertEqual(list(Path(d).glob("*.tmp")), [])
+
+    def test_failed_publish_cleans_temp_key(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "master.key"
+            with mock.patch.object(crypto_mod.os, "link", side_effect=OSError("denied")):
+                with self.assertRaises(MasterKeyError):
+                    resolve_master_key(self.make_config(path))
+            self.assertFalse(path.exists())
+            self.assertEqual(list(Path(d).glob("*.tmp")), [])
+
     def test_env_key(self):
         os.environ["FARMER_MASTER_KEY"] = "cd" * 32
         cfg = {"database": {"master_key": ""}}

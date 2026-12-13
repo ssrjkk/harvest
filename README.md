@@ -62,6 +62,9 @@ For existing installations, back up the database and preserve the exact current
 encryption key; do **not** generate a replacement key for an encrypted database.
 If an existing SQLite encrypted record is readable but none of the available keys
 can decrypt it, startup refuses to select or generate a replacement key.
+New local key files are published atomically without replacing an existing file;
+concurrent initialization preserves the winning key. Use a filesystem supporting
+hard links for local key creation, or provision the original key explicitly.
 Set `HARVEST_DB_MASTER_KEY` to that 64-hex key, or keep the existing key file.
 Generate a verifier locally using a separate strong passphrase:
 

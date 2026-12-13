@@ -13,6 +13,7 @@ database.master_key, который создаётся автоматическ�
 import logging
 import os
 import secrets
+import tempfile
 from pathlib import Path
 
 from core.utils import restrict_file_permissions
@@ -192,15 +193,29 @@ def resolve_master_key(config: dict, ignore_env: bool = False, db_path: str | No
     p = Path(path)
     try:
         key = secrets.token_bytes(32)
-        # Атомарное создание: пишем во временный файл, ограничиваем права ДО
-        # замены. Иначе между write_bytes и restrict существует окно, когда
-        # другой локальный пользователь может успеть прочитать ключ.
-        tmp = p.with_suffix(p.suffix + ".tmp")
-        tmp.write_bytes(key)
-        restrict_file_permissions(str(tmp))
-        tmp.replace(p)
-        logger.warning(f"Создан master-ключ {path} — без него кошельки не восстановить!")
-        return key
+        # mkstemp creates an exclusive, owner-only file on POSIX. Flush before
+        # publishing and use a no-replace hard link: concurrent startups must
+        # never overwrite the key chosen by the first process.
+        fd, name = tempfile.mkstemp(prefix=".harvest-key-", suffix=".tmp", dir=p.parent)
+        tmp = Path(name)
+        try:
+            with os.fdopen(fd, "wb") as stream:
+                stream.write(key)
+                stream.flush()
+                os.fsync(stream.fileno())
+            restrict_file_permissions(str(tmp))
+            try:
+                os.link(tmp, p)
+            except FileExistsError:
+                winner = p.read_bytes()
+                if len(winner) != 32:
+                    raise MasterKeyError("Concurrent master key is invalid; refusing to overwrite it")
+                _restrict(p)
+                return check_database_key(winner, db_path)
+            logger.warning(f"Создан master-ключ {path} — без него кошельки не восстановить!")
+            return key
+        finally:
+            tmp.unlink(missing_ok=True)
     except OSError as e:
         raise MasterKeyError(f"Не удалось создать master-ключ {path}: {e}") from e
 
