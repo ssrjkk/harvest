@@ -60,10 +60,10 @@ def build(zip_path: Path = ZIP_PATH) -> list[str]:
         entries.append((arc_name, _canonical(src.read_bytes())))
 
     tmp = zip_path.with_suffix(".zip.tmp")
-    with zipfile.ZipFile(tmp, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+    with zipfile.ZipFile(tmp, "w", compression=zipfile.ZIP_STORED) as zf:
         for arc_name, data in entries:
             info = zipfile.ZipInfo(arc_name, date_time=FIXED_TIME)
-            info.compress_type = zipfile.ZIP_DEFLATED
+            info.compress_type = zipfile.ZIP_STORED
             info.external_attr = 0o644 << 16
             zf.writestr(info, data)
     tmp.replace(zip_path)

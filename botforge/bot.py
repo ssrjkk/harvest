@@ -1,7 +1,7 @@
 """harvest BOT FORGE — автономное поле фермы (24/7 в облаке, без ПК).
 
 Читает state.json с GitHub Pages (метрики фермы, которые публикует
-publish_dash.py с твоего ПК). Кошельки с ключами и сид-фразами читает
+publish_dash.py с твоего ПК). Метаданные кошельков читает
 из шифрованного `wallets.enc.json` там же (собирает publish_dash.py) —
 поэтому /wallets работает даже когда ПК выключен. На публичном хосте
 лежит только шифротекст; ключ никуда не пишется, только в Secrets.
@@ -54,8 +54,8 @@ AUTHOR = "👤 Автор: <a href='https://t.me/ssrjkk_bot'>@ssrjkk_bot</a>"
 PER_PAGE = 4
 
 # Default-deny: доступ только перечисленным user_id. Без списка (и без явного
-# TELEGRAM_OPEN_ACCESS=1) бот отказывает всем — /wallets отдаёт приватные ключи,
-# поэтому открытый доступ недопустим.
+# TELEGRAM_OPEN_ACCESS=1) бот отказывает всем. Данные кошельков доступны
+# только явно разрешённым пользователям в личных чатах.
 # Сохраняем знак: "-100..." (каналы) — валидный ID.
 ALLOW_IDS = set()
 for _raw in os.environ.get("TELEGRAM_ALLOW_IDS", "").split(","):
@@ -89,6 +89,11 @@ def allowed(user_id) -> bool:
     if OPEN_ACCESS:
         return True
     return user_id in ALLOW_IDS
+
+
+def wallets_allowed(user_id, chat_type) -> bool:
+    """Wallet metadata is private even when aggregate panels are open."""
+    return user_id is not None and user_id in ALLOW_IDS and chat_type == "private"
 
 
 def esc(v):
@@ -174,13 +179,13 @@ async def fetch_wallets():
     rows = [w for w in rows
             if isinstance(w, dict) and isinstance(w.get("address"), str) and w.get("address")]
     rows.sort(key=lambda w: w.get("total_actions", 0) or 0, reverse=True)
-    _WALLETS_CACHE.update(at=now, etag=r.headers.get("ETag"), rows=rows,
-                          built_at=blob.get("built_at") if isinstance(blob, dict) else None)
-    return [
-        {"address": w.get("address", ""), "private_key": w.get("private_key", ""),
-         "mnemonic": w.get("mnemonic"), "total_actions": w.get("total_actions", 0)}
+    metadata = [
+        {"address": w["address"], "total_actions": w.get("total_actions", 0)}
         for w in rows
     ]
+    _WALLETS_CACHE.update(at=now, etag=r.headers.get("ETag"), rows=metadata,
+                          built_at=blob.get("built_at") if isinstance(blob, dict) else None)
+    return metadata
 
 
 def progress_bar(done, total, width=10):
@@ -341,7 +346,7 @@ HELP_TEXT = (
     "• /pnl — PnL последнего прогона\n"
     "• /history — последние циклы\n"
     "• /doctor — диагностика\n"
-    "• /wallets — кошельки (ключи и сид-фразы)\n"
+    "• /wallets — кошельки (адреса и число действий)\n"
     "• /start — меню\n\n"
     "Кнопки под сообщениями — переход между разделами без набора команд.\n\n" + AUTHOR
 )
@@ -411,13 +416,9 @@ def fmt_wallets_page(wallets, page=1, built_at=None):
     for i, w in enumerate(chunk, start + 1):
         addr = esc(w.get("address", ""))
         acts = esc(w.get("total_actions", 0))
-        key = esc(w.get("private_key", ""))
-        mn = esc(w.get("mnemonic", "") or "—")
         lines.append(f"<b>#{i}</b> · <code>{addr}</code> · <i>{acts} действ.</i>")
-        lines.append(f"🔑 Ключ: <spoiler>{key}</spoiler>")
-        lines.append(f"🌱 Сид: <spoiler>{mn}</spoiler>")
         lines.append("")
-    lines.append("Нажми на 🔑/🌱, чтобы открыть. Секреты видны только вам.")
+    lines.append("Ключи и сид-фразы не отправляются в Telegram. Используйте локальный экспорт.")
     return "\n".join(lines), pages
 
 
@@ -466,7 +467,7 @@ async def main():
             "• /pnl — отчёт последнего прогона\n"
             "• /history — последние прогоны\n"
             "• /doctor — диагностика чейна\n"
-            "• /wallets — кошельки с ключами и сид-фразами\n"
+            "• /wallets — кошельки (адреса и число действий)\n"
             "• /help — справка\n\n"
             + AUTHOR,
             parse_mode=ParseMode.HTML,
@@ -507,6 +508,9 @@ async def main():
                 await m.answer("⚠️ Не удалось получить диагностику.", parse_mode=ParseMode.HTML,
                                reply_markup=nav_kb("doctor"))
         elif text == "/wallets":
+            if not wallets_allowed(m.from_user.id if m.from_user else None, m.chat.type):
+                await m.answer(DENY_MSG, parse_mode=ParseMode.HTML)
+                return
             try:
                 wallets = await fetch_wallets()
             except Exception as e:  # noqa: BLE001
@@ -545,6 +549,10 @@ async def main():
             await cb.answer()
             return
         if not cb.data or not cb.data.startswith("wl:"):
+            return
+        if not wallets_allowed(cb.from_user.id if cb.from_user else None,
+                               cb.message.chat.type if cb.message else None):
+            await cb.answer(DENY_MSG, show_alert=True)
             return
         try:
             page = int((cb.data.split(":") + [""])[1])

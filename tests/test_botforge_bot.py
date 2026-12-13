@@ -1,5 +1,5 @@
 """Тесты автономного бота BotForge (botforge/bot.py): default-deny доступ,
-форматирование кошельков с ключами/сид-фразами и прогресс-бар.
+безопасное форматирование метаданных кошельков и прогресс-бар.
 
 Модуль читает BOT_TOKEN на импорте — задаём env до импорта. Сеть
 для проверяемых чистых функций не требуется.
@@ -44,6 +44,14 @@ class TestAllowed(unittest.TestCase):
         self.assertTrue(bot.allowed(1))
         self.assertFalse(bot.allowed(None))
 
+    def test_wallets_require_explicit_allowlist_and_private_chat(self):
+        bot.ALLOW_IDS = {42}
+        bot.OPEN_ACCESS = True
+        self.assertTrue(bot.wallets_allowed(42, "private"))
+        self.assertFalse(bot.wallets_allowed(99, "private"))
+        self.assertFalse(bot.wallets_allowed(42, "group"))
+        self.assertFalse(bot.wallets_allowed(None, "private"))
+
 
 class TestFormatting(unittest.TestCase):
     def test_progress_bar(self):
@@ -59,14 +67,14 @@ class TestFormatting(unittest.TestCase):
         self.assertIn("harvest", text)
         self.assertIn("&lt;script&gt;", text)
 
-    def test_fmt_wallets_page_spoilers(self):
+    def test_fmt_wallets_page_never_shows_secrets(self):
         w = [
             {"address": "0xaa", "private_key": "0xkey", "mnemonic": "word1 word2", "total_actions": 3}
         ]
         text, pages = bot.fmt_wallets_page(w, 1)
         self.assertEqual(pages, 1)
-        self.assertIn("<spoiler>0xkey</spoiler>", text)
-        self.assertIn("<spoiler>word1 word2</spoiler>", text)
+        self.assertNotIn("0xkey", text)
+        self.assertNotIn("word1 word2", text)
         self.assertIn("0xaa", text)
 
     def test_fmt_wallets_empty(self):
@@ -147,6 +155,8 @@ class TestFormatting(unittest.TestCase):
             # Пустой адрес отфильтрован, сортировка по total_actions desc.
             self.assertEqual([w["address"] for w in got], ["0xbb", "0xaa"])
             self.assertEqual(len(made), 1)
+            self.assertTrue(all(set(w) == {"address", "total_actions"} for w in got))
+            self.assertEqual(bot._WALLETS_CACHE["rows"], got)
             got2 = asyncio.run(bot.fetch_wallets())
             self.assertEqual(got2, got)
             self.assertEqual(len(made), 1, "второй вызов — из кэша, без сети")
