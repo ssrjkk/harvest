@@ -442,12 +442,17 @@ async def api_login_password(request: web.Request) -> web.Response:
     if not password or len(password) > _MAX_PASSWORD_LEN:
         return _json({"error": "Неверный пароль"}, status=401)
     if cfg.password_hash:
+        # Reserve the rate-limit budget before yielding to the memory-hard KDF.
+        # Otherwise concurrent invalid requests can all pass the earlier check.
+        _note_login_fail(ip)
+        _note_global_login_fail()
         password_ok = await asyncio.to_thread(auth.verify_password_hash, cfg.password_hash, password)
     else:
         password_ok = auth.check_master_key(cfg.master_key, password)
     if not password_ok:
-        _note_login_fail(ip)
-        _note_global_login_fail()
+        if not cfg.password_hash:
+            _note_login_fail(ip)
+            _note_global_login_fail()
         logger.warning("[AUDIT] login-fail ip=%s", logsafe(ip))
         return _json({"error": "Неверный пароль"}, status=401)
     logger.info("[AUDIT] login-ok (password) ip=%s", logsafe(ip))

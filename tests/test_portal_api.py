@@ -265,6 +265,7 @@ class TestAuthFlow(PortalApiTest, unittest.IsolatedAsyncioTestCase):
             ok = await client.post("/api/login/password", json={"password": password})
             self.assertEqual(ok.status, 200)
             self.assertEqual((await client.get("/api/stats")).status, 200)
+            self.assertEqual(len(api._global_login_fails), 2)
 
     async def test_password_login_and_access(self):
         client, _app = await self._client()

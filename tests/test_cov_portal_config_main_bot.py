@@ -454,7 +454,7 @@ class TestMain(unittest.IsolatedAsyncioTestCase):
             await portal_main()
         output = "\n".join(cm.output)
         self.assertIn("bind 127.0.0.1", output)
-        self.assertIn("Логин: мастер-ключ", output)
+        self.assertIn("Логин: пароль портала", output)
         self.assertIn("Мастер-ключ:", output)
         self.assertIn("бот выключен", output)
         if os.name == "nt":
