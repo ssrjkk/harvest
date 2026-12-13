@@ -25,6 +25,9 @@ from typing import Any
 import aiohttp
 import yaml
 
+from core.rpc_read import read_rpc
+
+_MAX_DISCOVERY_RESPONSE = 8 * 1024 * 1024
 _PROBE_TIMEOUT = 7.0  # сколько ждать один JSON-RPC запрос
 _MAX_CONCURRENCY = 8  # параллельность проб/блоков
 HUNT_MAX_BLOCKS = 30  # сколько последних блоков сканировать по умолчанию
@@ -225,18 +228,12 @@ async def _rpc(
     session передаёт вызывающий (пул на серию проб); без неё — короткая
     одноразовая сессия для одиночных вызовов.
     """
-    payload = {"jsonrpc": "2.0", "id": 987, "method": method_name, "params": params or []}
     timeout = aiohttp.ClientTimeout(total=_PROBE_TIMEOUT)
     if session is None:
         async with aiohttp.ClientSession(timeout=timeout) as own:
             return await _rpc(method_name, url, params, own)
-    async with session.post(url, json=payload, headers={"Content-Type": "application/json"}) as resp:
-        if resp.status != 200:
-            raise RuntimeError(f"HTTP {resp.status}")
-        data = await resp.json(content_type=None)
-    if data.get("error") is not None:
-        raise RuntimeError(f"RPC error: {data['error']}")
-    return data.get("result")
+    return await read_rpc(session, url, method_name, params or [],
+                          max_bytes=_MAX_DISCOVERY_RESPONSE, request_id=987)
 
 
 async def rpc_probe(

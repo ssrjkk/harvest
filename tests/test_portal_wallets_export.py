@@ -173,16 +173,16 @@ class TestFarmDaemonExport(unittest.TestCase):
 
     def test_all_wallets(self):
         class _Db:
+            async def get_wallet_summaries(self):
+                return [{"address": "0x1", "total_actions": 3}]
+
             async def get_all_wallets(self):
-                return [{"address": "0x1", "private_key": "0xk", "mnemonic": "a", "total_actions": 3}]
+                raise AssertionError("Metadata reads must not decrypt")
 
         daemon = FarmDaemon("cfg.yaml", "db.sqlite")
         daemon.db = _Db()
         got = asyncio.run(daemon.all_wallets())
-        self.assertEqual(
-            got,
-            [{"address": "0x1", "private_key": "0xk", "mnemonic": "a", "total_actions": 3}],
-        )
+        self.assertEqual(got, [{"address": "0x1", "total_actions": 3}])
 
     def test_all_wallets_without_db(self):
         daemon = FarmDaemon("cfg.yaml", "db.sqlite")

@@ -181,6 +181,8 @@ calls. Review ABI and arguments independently. The generated template has
 only the transfer action and disables faucet funding by default. Discovery
 does not authorize a run or prove contract identity. Block scans are capped
 at 30; failed discovery never reports an unwritten configuration as saved.
+Discovery and QA share a read-only HTTPS transport with no redirects, strict
+JSON-RPC response IDs and bounded bodies (8 MiB discovery, 1 MiB QA).
 
 ## Checks
 

@@ -12,7 +12,6 @@ import json
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
-from urllib.parse import urlsplit
 from uuid import uuid4
 
 import aiohttp
@@ -23,6 +22,7 @@ sys.path.insert(0, str(ROOT))
 
 from core.chaos import run_offline_chaos  # noqa: E402
 from core.loadcheck import MAX_CONCURRENCY, MAX_RUNS, run_offline_load  # noqa: E402
+from core.rpc_read import read_rpc, validate_rpc_url  # noqa: E402
 from core.run_store import MAX_HISTORY, recent_runs, save_run  # noqa: E402
 from core.scenario import run_rpc_smoke  # noqa: E402
 from core.soak import run_rpc_soak  # noqa: E402
@@ -36,27 +36,10 @@ async def execute(config: dict, timeout_s: float, *, scenario: str = "smoke",
     url = net["rpc_url"]
     if isinstance(url, list):
         url = url[0]
-    parsed = urlsplit(url)
-    if (parsed.scheme != "https" or not parsed.hostname
-            or parsed.username is not None or parsed.password is not None):
-        raise ValueError("RPC must be an HTTPS URL without embedded credentials")
+    validate_rpc_url(url)
     async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=timeout_s)) as session:
         async def rpc(method: str, params: list):
-            body = {"jsonrpc": "2.0", "id": 1, "method": method, "params": params}
-            async with session.post(url, json=body, allow_redirects=False) as response:
-                if response.status != 200:
-                    raise RuntimeError("RPC HTTP failure")
-                data = bytearray()
-                async for chunk in response.content.iter_chunked(65536):
-                    data.extend(chunk)
-                    if len(data) > MAX_RESPONSE:
-                        raise ValueError("RPC response too large")
-                payload = json.loads(data)
-                if (not isinstance(payload, dict) or payload.get("jsonrpc") != "2.0"
-                        or type(payload.get("id")) is not int or payload["id"] != 1
-                        or payload.get("error") is not None or "result" not in payload):
-                    raise ValueError("Invalid JSON-RPC response")
-                return payload["result"]
+            return await read_rpc(session, url, method, params, max_bytes=MAX_RESPONSE)
 
         if scenario == "soak":
             return await run_rpc_soak(net["chain_id"], rpc, timeout_s=timeout_s,

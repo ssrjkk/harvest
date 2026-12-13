@@ -1785,9 +1785,12 @@ class _FakeJsonResp:
     def __init__(self, status=200, payload=None):
         self.status = status
         self._payload = payload
+        self.content = self
 
-    async def json(self, content_type=None):
-        return self._payload
+    async def iter_chunked(self, size):
+        raw = json.dumps(self._payload).encode()
+        for pos in range(0, len(raw), size):
+            yield raw[pos:pos + size]
 
 
 class _FakeSession:
@@ -1800,7 +1803,8 @@ class _FakeSession:
     async def __aexit__(self, *a):
         return False
 
-    def post(self, url, json=None, headers=None):
+    def post(self, url, json=None, allow_redirects=True):
+        assert not allow_redirects
         assert self._handler is not None
         return self._handler(url, json)
 
@@ -1809,7 +1813,7 @@ class TestNetRpc(unittest.IsolatedAsyncioTestCase):
     async def test_rpc_own_session(self):
         from core import netdiscovery as nd
 
-        payload = {"result": "0x1"}
+        payload = {"jsonrpc": "2.0", "id": 987, "result": "0x1"}
 
         def _h(url, js):
             return _FakeCM(_FakeJsonResp(200, payload))
@@ -1834,7 +1838,7 @@ class TestNetRpc(unittest.IsolatedAsyncioTestCase):
         from core import netdiscovery as nd
 
         def _h(url, js):
-            return _FakeCM(_FakeJsonResp(200, {"result": "0x2"}))
+            return _FakeCM(_FakeJsonResp(200, {"jsonrpc": "2.0", "id": 987, "result": "0x2"}))
 
         sess = _FakeSession(_h)
         res = await nd._rpc("eth_chainId", "https://x", session=sess)
@@ -1854,10 +1858,12 @@ class TestNetRpc(unittest.IsolatedAsyncioTestCase):
         from core import netdiscovery as nd
 
         def _h(url, js):
-            return _FakeCM(_FakeJsonResp(200, {"error": {"code": -1}}))
+            return _FakeCM(_FakeJsonResp(200, {
+                "jsonrpc": "2.0", "id": 987, "error": {"code": -1, "message": "secret-fixture"},
+            }))
 
         sess = _FakeSession(_h)
-        with self.assertRaises(RuntimeError):
+        with self.assertRaisesRegex(RuntimeError, "^Invalid JSON-RPC response$"):
             await nd._rpc("eth_chainId", "https://x", session=sess)
 
     async def test_probe_ok_and_gas_fail(self):

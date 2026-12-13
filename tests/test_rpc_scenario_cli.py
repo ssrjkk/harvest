@@ -73,7 +73,7 @@ def test_transport_errors_are_inconclusive(response):
 
 @pytest.mark.parametrize("url", [
     "http://rpc.example", "https://u:p@rpc.example", "https:///missing", "https://@rpc.example",
-    "https://:@rpc.example",
+    "https://:@rpc.example", "https://rpc.example:99999", "https://rpc.example/#fragment", 123,
 ])
 def test_invalid_urls_rejected(url):
     with patch.object(cli.aiohttp, "ClientSession") as session:
@@ -176,3 +176,34 @@ def test_offline_load_cli_no_network(tmp_path, monkeypatch, capsys):
     assert report["execution_mode"] == "synthetic"
     assert report["metrics"]["peak_fixture_calls"] == 2
     assert cli.recent_runs(store) == [report]
+
+
+def test_shared_transport_rejects_non_read_method_before_http():
+    from core.rpc_read import read_rpc
+
+    session = MagicMock()
+    with pytest.raises(ValueError, match="not approved"):
+        asyncio.run(read_rpc(session, "https://rpc.example", "eth_sendRawTransaction", [], max_bytes=1024))
+    session.post.assert_not_called()
+
+
+def test_discovery_transport_bounded_and_checks_envelope():
+    from core import netdiscovery
+
+    session = MagicMock()
+    session.post.side_effect = [
+        Response({"jsonrpc": "2.0", "id": 987, "result": "0x1"}),
+        Response(envelope("0x1")),
+        Response(b"x" * 65),
+    ]
+
+    async def run():
+        with patch.object(netdiscovery, "_MAX_DISCOVERY_RESPONSE", 64):
+            assert await netdiscovery._rpc("eth_chainId", "https://rpc.example", session=session) == "0x1"
+            with pytest.raises(RuntimeError, match="Invalid JSON-RPC"):
+                await netdiscovery._rpc("eth_chainId", "https://rpc.example", session=session)
+            with pytest.raises(RuntimeError, match="too large"):
+                await netdiscovery._rpc("eth_chainId", "https://rpc.example", session=session)
+
+    asyncio.run(run())
+    assert all(call.kwargs["allow_redirects"] is False for call in session.post.call_args_list)
