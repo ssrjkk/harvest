@@ -14,6 +14,7 @@ from core.scenario import run_rpc_smoke
 
 _CHAIN = 46630
 _HEIGHT = 42
+_METHODS = ("eth_chainId", "eth_blockNumber", "eth_getBlockByNumber")
 _CASES = (
     ("baseline", "pass", ("pass", "pass", "pass"), 3),
     ("wrong_chain", "fail", ("fail", "blocked", "blocked"), 1),
@@ -52,7 +53,7 @@ async def run_offline_chaos() -> dict:
         sample = await run_rpc_smoke(_CHAIN, fixture, timeout_s=1)
         observed_steps = tuple(step["status"] for step in sample["steps"])
         ok = (sample["status"] == expected and observed_steps == expected_steps
-              and len(calls) == expected_calls)
+              and tuple(calls) == _METHODS[:expected_calls])
         report["steps"].append({
             "step": name, "status": "pass" if ok else "fail",
             "reason": "expected_fault_handling" if ok else "unexpected_fault_handling",
@@ -60,6 +61,7 @@ async def run_offline_chaos() -> dict:
             "evidence": {"expected_status": expected, "observed_status": sample["status"],
                          "expected_steps": list(expected_steps), "observed_steps": list(observed_steps),
                          "expected_calls": expected_calls, "observed_calls": len(calls),
+                         "expected_methods": list(_METHODS[:expected_calls]), "observed_methods": calls,
                          "checks": sample["steps"]},
         })
     passed = all(step["status"] == "pass" for step in report["steps"])
