@@ -22,6 +22,7 @@ from core.database import (
 )
 from core.network import (
     NetworkManager,
+    UnsafeNetworkError,
     _CircuitBreaker,
     _effective_rpc_rate,
     _is_retryable_error,
@@ -1854,9 +1855,38 @@ class TestWaitReceipt(unittest.IsolatedAsyncioTestCase):
     async def test_send_raw(self):
         with mock.patch.object(NetworkManager, "_connect_rpc", lambda self, u: mock.MagicMock()):
             net = NetworkManager(_ncfg(["https://a.example/rpc"]), mock.MagicMock())
-            net.run_retry = mock.AsyncMock(return_value=b"hash")
+            net.chain_id = 46630
+            net.w3.eth.chain_id = 46630
+            net.w3.eth.send_raw_transaction.return_value = b"hash"
             self.assertEqual(await net.send_raw_transaction(b"raw"), b"hash")
+            net.w3.eth.send_raw_transaction.assert_called_once_with(b"raw")
             await net.close()
+
+    async def test_send_raw_blocks_unknown_and_production_chains(self):
+        with mock.patch.object(NetworkManager, "_connect_rpc", lambda self, u: mock.MagicMock()):
+            net = NetworkManager(_ncfg(["https://a.example/rpc"]), mock.MagicMock())
+            try:
+                for chain_id in (1, 8453, 288, 99999, 999999999, "46630", True):
+                    net.chain_id = chain_id
+                    net.w3.eth.chain_id = chain_id
+                    with self.assertRaises(UnsafeNetworkError):
+                        await net.send_raw_transaction(b"raw")
+                net.w3.eth.send_raw_transaction.assert_not_called()
+            finally:
+                await net.close()
+
+    async def test_send_raw_blocks_wrong_rpc_chain(self):
+        with mock.patch.object(NetworkManager, "_connect_rpc", lambda self, u: mock.MagicMock()):
+            net = NetworkManager(_ncfg(["https://a.example/rpc"]), mock.MagicMock())
+            try:
+                net.chain_id = 46630
+                for actual in (1, 84532, None, "46630", True):
+                    net.w3.eth.chain_id = actual
+                    with self.assertRaises(UnsafeNetworkError):
+                        await net.send_raw_transaction(b"raw")
+                net.w3.eth.send_raw_transaction.assert_not_called()
+            finally:
+                await net.close()
 
 
 class TestSendTransfer(unittest.IsolatedAsyncioTestCase):

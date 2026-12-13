@@ -63,6 +63,7 @@ except ImportError:
         _poa_middleware = None
 
 from core.database import Database, _redact_rpc_url
+from core.netdiscovery import NETWORK_REGISTRY
 from core.performance import effective_rpc_threads
 
 logger = logging.getLogger(__name__)
@@ -148,6 +149,15 @@ _RETRY_HINTS = (
 )
 
 
+# Only registered public testnets are permitted to receive signed transactions.
+# Arc is bundled in config_arc.yaml but not yet in the discovery registry.
+_TRANSACTION_TESTNET_IDS = frozenset({5042002, *(n.chain_id for n in NETWORK_REGISTRY)})
+
+
+class UnsafeNetworkError(RuntimeError):
+    """A transaction cannot safely be sent to this RPC."""
+
+
 def _is_retryable_error(exc: BaseException) -> bool:
     """Поможет ли ретрая. Логические ошибки НЕ ретраим — это не мощность, а мусор.
 
@@ -156,6 +166,8 @@ def _is_retryable_error(exc: BaseException) -> bool:
     которые не изменятся от повтора, поднимаем сразу: воркер быстрее освобождается
     для следующей задачи, circuit breaker не срабатывает зря, failover не крутится.
     """
+    if isinstance(exc, UnsafeNetworkError):
+        return False
     if isinstance(exc, (ConnectionError, TimeoutError, OSError)):
         return True
     if isinstance(exc, _NON_RETRYABLE_WEB3):
@@ -1315,8 +1327,24 @@ class NetworkManager:
             logger.debug(f"wait_for_receipt cancelled for {tx_hash.hex()[:10]}")
             raise
 
+    def _checked_transaction_provider(self) -> Web3:
+        # Capture the provider once. A concurrent RPC failover must not switch
+        # the provider between the identity check and the broadcast.
+        expected = self.chain_id
+        if type(expected) is not int or expected not in _TRANSACTION_TESTNET_IDS:
+            raise UnsafeNetworkError("Transaction blocked: configured chain is not an approved testnet")
+        provider = self.w3
+        actual = provider.eth.chain_id
+        if type(actual) is not int or actual != expected:
+            raise UnsafeNetworkError("Transaction blocked: RPC chain ID does not match the configured testnet")
+        return provider
+
     async def send_raw_transaction(self, raw_tx) -> bytes:
-        return await self.run_retry(lambda: self.w3.eth.send_raw_transaction(raw_tx))
+        # Recheck every attempt, including retries after failover. RPC lookup
+        # failures propagate without broadcasting anything.
+        return await self.run_retry(
+            lambda: self._checked_transaction_provider().eth.send_raw_transaction(raw_tx)
+        )
 
     async def send_transfer(
         self,
