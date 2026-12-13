@@ -62,23 +62,28 @@ def _parse_id_token(id_token: str, expected_aud: str, expected_nonce: str = "") 
         payload = json.loads(_unb64url(claims).decode("utf-8"))
     except (ValueError, UnicodeDecodeError):
         return None
+    if not isinstance(payload, dict):
+        return None
     if payload.get("aud") != expected_aud:
         return None
-    if payload.get("iss") not in _GOOGLE_ISS:
+    if not isinstance(payload.get("iss"), str) or payload["iss"] not in _GOOGLE_ISS:
         return None
     if expected_nonce and payload.get("nonce") != expected_nonce:
         return None
     now = time.time()
-    exp = int(payload.get("exp", 0))
+    try:
+        exp = int(payload.get("exp", 0))
+        nbf = int(payload.get("nbf", 0))
+        iat = int(payload.get("iat", 0))
+    except (TypeError, ValueError, OverflowError):
+        return None
     if exp <= 0 or now > exp + _ID_TOKEN_LEEWAY:
         return None
-    nbf = int(payload.get("nbf", 0))
     if nbf and now < nbf - _ID_TOKEN_LEEWAY:
         return None
-    iat = int(payload.get("iat", 0))
     if iat and iat > now + _ID_TOKEN_LEEWAY:
         return None
-    if not payload.get("email_verified"):
+    if payload.get("email_verified") is not True:
         return None
     return payload
 
@@ -106,6 +111,8 @@ def read_token(secret: str, token: str) -> dict | None:
         body, sig = token.rsplit(".", 1)
     except ValueError:
         return None
+    if not body.isascii() or not sig.isascii():
+        return None
     expected = _b64url(hmac.new(secret.encode("utf-8"), body.encode("ascii"), hashlib.sha256).digest())
     if not hmac.compare_digest(sig, expected):
         return None
@@ -113,9 +120,11 @@ def read_token(secret: str, token: str) -> dict | None:
         payload = json.loads(_unb64url(body).decode("utf-8"))
     except (ValueError, UnicodeDecodeError):
         return None
+    if not isinstance(payload, dict):
+        return None
     try:
         exp = int(payload.get("exp", 0))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
     if exp < time.time():
         return None

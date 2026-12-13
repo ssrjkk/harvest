@@ -157,6 +157,14 @@ class TestIdToken(unittest.TestCase):
         }
         self.assertIsNone(auth._parse_id_token(_jwt(payload, "client-1"), "client-1"))
 
+    def test_malformed_claim_types_rejected(self):
+        body = _b64url(b"[]")
+        self.assertIsNone(auth._parse_id_token(f"h.{body}.s", "client-1"))
+        payload = {"iss": self._ISS, "email_verified": True, "exp": int(time.time()) + 300}
+        for name, value in (("iss", []), ("exp", None), ("iat", {}), ("nbf", "NaN"), ("email_verified", "false")):
+            with self.subTest(name=name):
+                self.assertIsNone(auth._parse_id_token(_jwt(payload | {name: value}, "client-1"), "client-1"))
+
     def test_garbage_rejected(self):
         self.assertIsNone(auth._parse_id_token("", "client-1"))
         self.assertIsNone(auth._parse_id_token("aaa..bbb", "client-1"))
@@ -190,6 +198,13 @@ class TestSessions(unittest.TestCase):
     def test_expired_rejected(self):
         token = auth.sign_token("a", "u1", ttl=0)
         self.assertIsNone(auth.read_token("a", token))
+
+    def test_non_ascii_and_non_object_sessions_rejected(self):
+        self.assertIsNone(auth.read_token("sec", "токен.sig"))
+        self.assertIsNone(auth.read_token("sec", "body.подпись"))
+        body = _b64url(b"[]")
+        sig = _b64url(_hmac_sha256(b"sec", body.encode("ascii")))
+        self.assertIsNone(auth.read_token("sec", f"{body}.{sig}"))
 
     def test_malformed_exp_rejected(self):
         # Валидная подпись, но exp — не число: read_token обязан вернуть None,

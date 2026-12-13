@@ -269,8 +269,10 @@ def _progress_bar(done: int, total: int, label: str = "", width: int = 10) -> st
     return f"<b>{label}</b>\n{bar}" if label else bar
 
 
-def _fmt_wallets_page(wallets: list[dict], page: int = 1, per_page: int = 4) -> tuple[str, int]:
-    """Кошельки с ключами (спойлер). Возвращает (текст, страниц)."""
+def _fmt_wallets_page(
+    wallets: list[dict], page: int = 1, per_page: int = 4, *, include_secrets: bool = False
+) -> tuple[str, int]:
+    """Список кошельков; секреты только в явном режиме подтверждённого показа."""
     total = len(wallets)
     pages = max(1, (total + per_page - 1) // per_page)
     page = max(1, min(page, pages))
@@ -282,13 +284,17 @@ def _fmt_wallets_page(wallets: list[dict], page: int = 1, per_page: int = 4) -> 
     for i, w in enumerate(chunk, start + 1):
         addr = _esc(w.get("address", ""))
         acts = _esc(w.get("total_actions", 0))
-        key = _esc(w.get("private_key", ""))
-        mn = _esc(w.get("mnemonic", "") or "—")
         lines.append(f"<b>#{i}</b> · <code>{addr}</code> · {acts} действ.")
-        lines.append(f"ключ: <spoiler>{key}</spoiler>")
-        lines.append(f"сид: <spoiler>{mn}</spoiler>")
+        if include_secrets:
+            key = _esc(w.get("private_key", ""))
+            mn = _esc(w.get("mnemonic", "") or "—")
+            lines.append(f"ключ: <spoiler>{key}</spoiler>")
+            lines.append(f"сид: <spoiler>{mn}</spoiler>")
         lines.append("")
-    lines.append("Нажми на спойлер, чтобы открыть. Секреты видны только вам.")
+    if include_secrets:
+        lines.append("Спойлер скрывает текст визуально, но не шифрует его. Не пересылайте сообщение.")
+    else:
+        lines.append("Секреты не включены в список кошельков.")
     lines.append(_FOOT)
     return "\n".join(lines), pages
 

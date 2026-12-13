@@ -249,7 +249,12 @@ class TestOpsFormat(unittest.TestCase):
     def test_wallets_spoiler_and_escape(self):
         w = [{"address": "0xabc", "total_actions": 2,
               "private_key": "<key>", "mnemonic": "<m>"}]
-        s, pages = ops._fmt_wallets_page(w, 1)
+        public, pages = ops._fmt_wallets_page(w, 1)
+        self.assertEqual(pages, 1)
+        self.assertNotIn("&lt;key&gt;", public)
+        self.assertNotIn("&lt;m&gt;", public)
+        self.assertNotIn("<spoiler>", public)
+        s, pages = ops._fmt_wallets_page(w, 1, include_secrets=True)
         self.assertEqual(pages, 1)
         self.assertIn("<spoiler>", s)
         self.assertIn("&lt;key&gt;", s)
