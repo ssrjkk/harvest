@@ -132,7 +132,9 @@ def resolve_master_key(config: dict, ignore_env: bool = False, db_path: str | No
     Никогда не возвращает None: потеря/порча ключа — критическая ошибка,
     а не повод незаметно вернуться к открытому тексту (fail-closed).
     """
-    env = None if ignore_env else (os.environ.get("HARVEST_DB_MASTER_KEY") or os.environ.get("FARMER_MASTER_KEY"))
+    env = None if ignore_env else (
+        os.environ.get("HARVEST_DB_MASTER_KEY") or os.environ.get("FARMER_MASTER_KEY")
+    )
     if env:
         raw = env[2:] if env.startswith(("0x", "0X")) else env
         try:

@@ -2239,7 +2239,8 @@ def build_dispatcher(cfg: PortalConfig, daemon: FarmDaemon, monitor: LiveMonitor
             pass
 
         try:
-            if data.startswith("export:") and not cfg.telegram_secret_export_allowed(call.from_user.id if call.from_user else None):
+            uid = call.from_user.id if call.from_user else None
+            if data.startswith("export:") and not cfg.telegram_secret_export_allowed(uid):
                 await call.message.answer("⛔ Secret export is disabled or restricted to the owner.")
                 return
             if await _handle_v1(call, state, cfg, daemon):
