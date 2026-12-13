@@ -56,6 +56,10 @@ The portal runs on http://127.0.0.1:8080. Configure `PORTAL_SECRET`,
 `TELEGRAM_BOT_TOKEN`, `FARMER_MASTER_KEY` and `WALLETS_KEY` through environment
 variables. Never commit wallet keys or bot tokens.
 
+The web API's decrypted wallet export is disabled by default. For a private,
+trusted installation only, explicitly set `PORTAL_ALLOW_SECRET_EXPORT=1` and
+use HTTPS. Open-access installations cannot use this endpoint.
+
 ## Checks
 
 ```bash

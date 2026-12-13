@@ -666,6 +666,9 @@ async def api_wallets_export(request: web.Request) -> web.Response:
     """
     _require_user(request)
     cfg: PortalConfig = request.app[KEY_CFG]
+    if not cfg.allow_secret_export or cfg.open_access:
+        logger.warning("[AUDIT] wallets-export disabled ip=%s", logsafe(_client_ip(request)))
+        return _json({"error": "Экспорт ключей отключён администратором"}, status=403)
     if not (_is_https(request) or cfg.allow_insecure_password):
         logger.warning("[AUDIT] wallets-export denied over HTTP ip=%s", logsafe(_client_ip(request)))
         return _json({"error": "Экспорт ключей доступен только по HTTPS"}, status=403)

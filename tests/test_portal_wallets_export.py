@@ -41,6 +41,7 @@ def _make_cfg(
     public_base_url: str = "",
     *,
     allow_insecure: bool = True,
+    allow_secret_export: bool = True,
     cookie_secure: bool = False,
 ) -> PortalConfig:
     prev = {
@@ -56,6 +57,7 @@ def _make_cfg(
         cfg = PortalConfig()
         cfg.public_base_url = public_base_url
         cfg.allow_insecure_password = allow_insecure
+        cfg.allow_secret_export = allow_secret_export
         cfg.cookie_secure = cookie_secure
         cfg.password_login = True
         return cfg
@@ -260,6 +262,22 @@ class TestWalletsExportApi(PortalExportTestBase, unittest.IsolatedAsyncioTestCas
             self.assertEqual((await client.post("/api/wallets/export")).status, 401)
             # GET-метод удалён: только POST (защита от drive-by download).
             self.assertEqual((await client.get("/api/wallets/export")).status, 405)
+
+    async def test_export_disabled_even_for_authenticated_session(self):
+        client, app = await self._client(allow_secret_export=False)
+        async with client:
+            _authed(client, app)
+            resp = await client.post("/api/wallets/export?format=json")
+            self.assertEqual(resp.status, 403)
+            self.assertNotIn("private_key", await resp.text())
+
+    async def test_export_disabled_in_open_access(self):
+        client, app = await self._client(allow_secret_export=True)
+        async with client:
+            _authed(client, app)
+            app[api.KEY_CFG].open_access = True
+            resp = await client.post("/api/wallets/export?format=json")
+            self.assertEqual(resp.status, 403)
 
     async def test_export_csv_over_http_blocked_by_default(self):
         client, _app = await self._client(allow_insecure=False)

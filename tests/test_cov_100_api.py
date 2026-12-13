@@ -217,7 +217,7 @@ class ApiCov(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(r.status, 200)
 
     async def test_wallets_export_post_formats(self):
-        c = await self._client()
+        c = await self._client(cfg=_make_cfg(allow_secret_export=True))
         async with c:
             await self._authed(c)
             r = await c.post("/api/wallets/export", json={"format": "json"})

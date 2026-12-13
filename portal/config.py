@@ -16,6 +16,7 @@
     PORTAL_OPEN_ACCESS=1    — сознательно разрешить любой Google-аккаунт/Telegram
     PORTAL_PASSWORD_LOGIN=1 — разрешить вход по мастер-ключу (default 1)
     PORTAL_ALLOW_PASSWORD_HTTP=1 — разрешить пароль поверх HTTP (ТОЛЬКО dev)
+    PORTAL_ALLOW_SECRET_EXPORT=1 — явно разрешить HTTP API экспорт ключей (default off)
     PORTAL_COOKIE_SECURE    — Secure-кука (авто по https base_url)
     PORTAL_TRUST_PROXY=1    — доверять X-Forwarded-For/Proto (за реальным прокси)
 """
@@ -159,6 +160,7 @@ class PortalConfig:
         self.open_access: bool = _env_flag("PORTAL_OPEN_ACCESS", default=False)
         self.password_login: bool = _env_flag("PORTAL_PASSWORD_LOGIN", default=True)
         self.allow_insecure_password: bool = _env_flag("PORTAL_ALLOW_PASSWORD_HTTP", default=False)
+        self.allow_secret_export: bool = _env_flag("PORTAL_ALLOW_SECRET_EXPORT", default=False)
 
         _sec = os.environ.get("PORTAL_COOKIE_SECURE", "").strip().lower()
         self.cookie_secure: bool = _sec in {"1", "true", "yes"} if _sec else self.public_base_url.startswith("https://")
