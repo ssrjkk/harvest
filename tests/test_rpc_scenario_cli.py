@@ -115,3 +115,18 @@ def test_cli_corrupt_history_is_not_empty(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr("sys.argv", ["rpc", "--history", "--store", str(store)])
     assert cli.main() == 3
     assert "read failed" in capsys.readouterr().err
+
+
+def test_cli_selects_soak(tmp_path, monkeypatch, capsys):
+    from unittest.mock import AsyncMock
+
+    config = tmp_path / "config.yaml"
+    config.write_text("network: {}")
+    runner = AsyncMock(return_value={"status": "pass", "scenario": "rpc-soak-v1"})
+    monkeypatch.setattr(cli, "execute", runner)
+    monkeypatch.setattr("sys.argv", [
+        "rpc", "--config", str(config), "--scenario", "soak", "--samples", "4", "--interval", "5",
+    ])
+    assert cli.main() == 0
+    runner.assert_awaited_once_with({"network": {}}, 8.0, scenario="soak", samples=4, interval_s=5.0)
+    assert json.loads(capsys.readouterr().out)["scenario"] == "rpc-soak-v1"

@@ -23,11 +23,13 @@ sys.path.insert(0, str(ROOT))
 
 from core.run_store import MAX_HISTORY, recent_runs, save_run  # noqa: E402
 from core.scenario import run_rpc_smoke  # noqa: E402
+from core.soak import run_rpc_soak  # noqa: E402
 
 MAX_RESPONSE = 1024 * 1024
 
 
-async def execute(config: dict, timeout_s: float) -> dict:
+async def execute(config: dict, timeout_s: float, *, scenario: str = "smoke",
+                  samples: int = 3, interval_s: float = 10.0) -> dict:
     net = config["network"]
     url = net["rpc_url"]
     if isinstance(url, list):
@@ -53,6 +55,9 @@ async def execute(config: dict, timeout_s: float) -> dict:
                     raise ValueError("Invalid JSON-RPC response")
                 return payload["result"]
 
+        if scenario == "soak":
+            return await run_rpc_soak(net["chain_id"], rpc, timeout_s=timeout_s,
+                                      samples=samples, interval_s=interval_s)
         return await run_rpc_smoke(net["chain_id"], rpc, timeout_s=timeout_s)
 
 
@@ -64,6 +69,9 @@ def main() -> int:
     parser.add_argument("--store", type=Path, help="Separate local QA SQLite archive")
     parser.add_argument("--limit", type=int, default=20, help="History size, 1–100")
     parser.add_argument("--timeout", type=float, default=8.0)
+    parser.add_argument("--scenario", choices=("smoke", "soak"), default="smoke")
+    parser.add_argument("--samples", type=int, choices=range(2, 13), default=3)
+    parser.add_argument("--interval", type=float, default=10.0)
     args = parser.parse_args()
     if not 1 <= args.limit <= MAX_HISTORY:
         parser.error("--limit must be in [1, 100]")
@@ -77,12 +85,15 @@ def main() -> int:
         return 0
     if not 0 < args.timeout <= 60:
         parser.error("--timeout must be in (0, 60]")
+    if not 5 <= args.interval <= 60:
+        parser.error("--interval must be in [5, 60] seconds")
     try:
         config = yaml.safe_load(args.config.read_text(encoding="utf-8"))
-        report = asyncio.run(execute(config, args.timeout))
+        report = asyncio.run(execute(config, args.timeout, scenario=args.scenario,
+                                     samples=args.samples, interval_s=args.interval))
     except Exception:
         # Do not echo config paths, RPC URLs, credentials or remote error bodies.
-        report = {"schema_version": 1, "scenario": "rpc-smoke-v1", "run_id": str(uuid4()),
+        report = {"schema_version": 1, "scenario": f"rpc-{args.scenario}-v1", "run_id": str(uuid4()),
                   "started_at": datetime.now(UTC).isoformat(), "steps": [],
                   "status": "blocked", "reason": "invalid_config_or_transport"}
     print(json.dumps(report, ensure_ascii=False, indent=2))
