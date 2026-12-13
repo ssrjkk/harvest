@@ -258,23 +258,35 @@ class FarmDaemon:
 
     async def stop(self) -> bool:
         async with self._mgmt:
-            if not self.running:
-                return False
-            self._stop.set()
-            assert self._task is not None
-            await self._task
-            self._task = None
-            await self._stop_cycle_watch()
-            if self._faucet_check_task is not None:
-                self._faucet_check_task.cancel()
-                try:
-                    await self._faucet_check_task
-                except asyncio.CancelledError:
-                    pass
-                except Exception:  # noqa: BLE001
-                    logger.warning("faucet-check task failed", exc_info=True)
-                self._faucet_check_task = None
-            return True
+            return await self._stop_locked()
+
+    async def stop_network(self, slug: str) -> tuple[bool, bool]:
+        """A stale network-specific stop must never stop another network."""
+        if network_by_slug(slug) is None:
+            return False, False
+        async with self._mgmt:
+            if self.current != slug:
+                return True, False
+            return True, await self._stop_locked()
+
+    async def _stop_locked(self) -> bool:
+        if not self.running:
+            return False
+        self._stop.set()
+        assert self._task is not None
+        await self._task
+        self._task = None
+        await self._stop_cycle_watch()
+        if self._faucet_check_task is not None:
+            self._faucet_check_task.cancel()
+            try:
+                await self._faucet_check_task
+            except asyncio.CancelledError:
+                pass
+            except Exception:  # noqa: BLE001
+                logger.warning("faucet-check task failed", exc_info=True)
+            self._faucet_check_task = None
+        return True
 
     async def _shutdown_pool(self) -> None:
         """Полное закрытие ресурсов пула (необратимо). БД остаётся для статистики."""

@@ -75,6 +75,9 @@ class _StubDaemon:
         known = await self.switch_to(slug)
         return known, await self.start() if known else False
 
+    async def stop_network(self, slug: str) -> tuple[bool, bool]:
+        return (True, True) if slug == "vibevibe" else (False, False)
+
     async def list_groups(self) -> list:
         return self.groups
 
@@ -956,6 +959,14 @@ class TestNetworkRoutes(PortalApiTest, unittest.IsolatedAsyncioTestCase):
             self.assertEqual(resp.status, 404)
             self.assertEqual(await resp.json(), {"error": "unknown network"})
             self.assertEqual(app[api.KEY_DAEMON].switched, ["nosuch"])
+
+    async def test_network_stop_unknown(self):
+        client, _app = await self._client()
+        async with client:
+            await self._login(client)
+            response = await client.post("/api/farm/network/nosuch/stop")
+            self.assertEqual(response.status, 404)
+            self.assertEqual(await response.json(), {"error": "unknown network"})
 
     async def test_network_start_and_stop(self):
         client, app = await self._client()

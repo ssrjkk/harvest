@@ -107,13 +107,14 @@ function netMeta(n) {
     (n.faucet ? ` · <a href="${esc(n.faucet)}" target="_blank" rel="noopener">кран</a>` : "");
 }
 
+let netActionBusy = false;
 function netCard(n) {
   const tag = n.running
     ? '<span class="badge badge-running">в работе</span>'
     : n.current ? '<span class="badge badge-current">текущая</span>' : "";
   const btn = n.running
-    ? `<button class="btn btn-danger btn-sm" data-net-stop="${n.slug}"><i class="ti ti-player-stop"></i> Стоп</button>`
-    : `<button class="btn btn-primary btn-sm" data-net-start="${n.slug}"><i class="ti ti-player-play"></i> Запустить</button>`;
+    ? `<button class="btn btn-danger btn-sm" data-net-stop="${esc(n.slug)}" ${netActionBusy ? "disabled" : ""}><i class="ti ti-player-stop"></i> Стоп</button>`
+    : `<button class="btn btn-primary btn-sm" data-net-start="${esc(n.slug)}" ${netActionBusy ? "disabled" : ""}><i class="ti ti-player-play"></i> Запустить</button>`;
   const acts = (n.activities || []).map(a =>
     `<li><i class="ti ti-check"></i>${esc(a)}</li>`).join("");
   return `<div class="net-card">
@@ -162,11 +163,22 @@ function renderNetMeta() {
 }
 
 async function netAction(slug, action) {
+  if (netActionBusy) return;
+  netActionBusy = true;
+  const selector = "[data-net-start], [data-net-stop]";
+  document.querySelectorAll(selector).forEach(b => { b.disabled = true; });
   try {
-    await j(`/api/farm/network/${slug}/${action}`, { method: "POST" });
+    const result = await j(`/api/farm/network/${encodeURIComponent(slug)}/${action}`, { method: "POST" });
+    if (result.ok !== true) toast(action === "stop"
+      ? "Прогон этой сети уже не активен."
+      : "Прогон не запущен. Проверьте состояние фермы.");
     await loadNetworks();
     await tick();
-  } catch (e) { toast("Не удалось: " + e.message); }
+  } catch (e) { if (e.message !== "unauth") toast("Не удалось: " + e.message); }
+  finally {
+    netActionBusy = false;
+    document.querySelectorAll(selector).forEach(b => { b.disabled = false; });
+  }
 }
 
 /* ── STATE RENDER ───────────────────────────────────────────── */

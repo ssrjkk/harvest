@@ -633,7 +633,9 @@ async def api_network_farm(request: web.Request) -> web.Response:
         if not known:
             return _json({"error": "unknown network"}, status=404)
     else:
-        ok = await daemon.stop()
+        known, ok = await daemon.stop_network(slug)
+        if not known:
+            return _json({"error": "unknown network"}, status=404)
     await broadcast_ws(request.app, "network", {"network": slug, "action": action, "ok": ok, **daemon.run_state()})
     return _json({"ok": ok, "network": slug, **daemon.run_state()})
 

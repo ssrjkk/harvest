@@ -768,3 +768,14 @@ class TestAtomicNetworkStart(unittest.IsolatedAsyncioTestCase):
         daemon = FarmDaemon("config.yaml", "unused.db")
         with mock.patch.object(daemon, "_start_locked", return_value=False):
             self.assertEqual(await daemon.start_network("arc"), (True, False))
+
+
+    async def test_scoped_stop_does_not_touch_other_network(self):
+        daemon = FarmDaemon("config.yaml", "unused.db")
+        await daemon.switch_to("arc")
+        with mock.patch.object(daemon, "_stop_locked", return_value=True) as stop:
+            self.assertEqual(await daemon.stop_network("unknown"), (False, False))
+            self.assertEqual(await daemon.stop_network("robinhood"), (True, False))
+            stop.assert_not_awaited()
+            self.assertEqual(await daemon.stop_network("arc"), (True, True))
+            stop.assert_awaited_once()
