@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import time
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -68,6 +69,9 @@ class Response:
         self.status = status
         self.content = self
 
+    async def json(self):
+        return json.loads(self.data)
+
     async def iter_chunked(self, size):
         for pos in range(0, len(self.data), size):
             yield self.data[pos:pos + size]
@@ -95,3 +99,40 @@ def test_pinned_jwks_success_and_failure(signing_key):
     assert not verify_with_response(token, Response(b"", 302))
     assert not verify_with_response(token, Response(b"x" * (auth._MAX_JWKS_BYTES + 1)))
     assert not verify_with_response(token, Response(b"invalid JSON"))
+
+
+def test_noncanonical_base64_is_rejected():
+    # Both spellings decode to the same byte, but only Zg is canonical.
+    assert auth._strict_b64url("Zg") == b"f"
+    with pytest.raises(ValueError, match="Non-canonical"):
+        auth._strict_b64url("Zh")
+
+
+def test_google_exchange_end_to_end_requires_signature_and_claims(signing_key):
+    token, jwks = fixtures(signing_key)
+    header = token.split(".")[0]
+    claims = {"aud": "client", "iss": "https://accounts.google.com", "sub": "fixture",
+              "email": "USER@example.test", "email_verified": True,
+              "exp": int(time.time()) + 300, "nonce": "nonce"}
+    body = header + "." + auth._b64url(json.dumps(claims).encode())
+    signed = body + "." + auth._b64url(signing_key.sign(body.encode(), padding.PKCS1v15(), hashes.SHA256()))
+    forged_body = header + "." + auth._b64url(json.dumps(claims | {"email": "other@example.test"}).encode())
+    forged = forged_body + "." + signed.split(".")[2]
+
+    def exchange(id_token, nonce="nonce"):
+        session = MagicMock()
+        session.__aenter__.return_value = session
+        session.post.return_value = Response(json.dumps({"id_token": id_token}).encode())
+        session.get.return_value = Response(json.dumps(jwks).encode())
+        with patch.object(auth.aiohttp, "ClientSession", return_value=session):
+            result = asyncio.run(auth.google_exchange("code", "client", "secret", "https://local.test/cb", nonce=nonce))
+        assert session.post.call_args.kwargs["allow_redirects"] is False
+        return result, session
+
+    profile, session = exchange(signed)
+    assert profile == {"email": "user@example.test", "name": "", "sub": "fixture"}
+    session.get.assert_called_once_with(auth._GOOGLE_JWKS_URL, allow_redirects=False)
+    assert exchange(forged)[0] is None
+    result, session = exchange(signed, nonce="other")
+    assert result is None
+    session.get.assert_not_called()
