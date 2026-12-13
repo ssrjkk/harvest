@@ -52,13 +52,30 @@ try{if(!matchMedia("(prefers-reduced-motion: reduce)").matches){document.documen
 <div class="ticker" aria-hidden="true"><div class="ticker-in" id="tickerIn">harvest v2.4.1 · ROBINHOOD 46630 · VIBE/VIBE 46630 · FLOP 99999 · ARC 5042002 · MIT ·&nbsp;</div></div>
 
 <main id="main">
+<section class="block" data-reveal id="qa-guide">
+  <div class="wrap">
+    <div class="sec-head"><span class="sec-no">QA</span><h2 data-i18n="qa_guide_title">Как читать отчёты QA</h2></div>
+    <p class="sec-sub" data-i18n="qa_guide_intro">CLI сохраняет завершённые отчёты в отдельный SQLite-архив. В закрытом портале задайте PORTAL_QA_ARCHIVE, чтобы читать их в разделе истории. Публичный сайт не имеет доступа к этому файлу.</p>
+    <div class="table-wrap"><table class="t">
+      <thead><tr><th scope="col" data-i18n="qa_verdict">Вердикт</th><th scope="col" data-i18n="qa_meaning">Что он означает</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">PASS</td><td data-i18n="qa_pass">Критерии именно этого сценария выполнены. Синтетический PASS не доказывает здоровье сети.</td></tr>
+        <tr><td class="mono">FAIL</td><td data-i18n="qa_fail">Получено наблюдение, нарушающее критерий. Проверьте reason и evidence.</td></tr>
+        <tr><td class="mono">INCONCLUSIVE</td><td data-i18n="qa_inc">Недостаточно наблюдений: например, таймаут или отсутствие роста высоты.</td></tr>
+        <tr><td class="mono">BLOCKED</td><td data-i18n="qa_block">Конфигурация или сеть не допущены. Не обходите ограничение.</td></tr>
+      </tbody>
+    </table></div>
+    <p class="note" data-i18n="qa_scope">История циклов кошельков — отдельный источник. Отсутствие наблюдаемых ошибок там не равно PASS формального сценария.</p>
+    <a class="btn" href="index.html#qa-scenarios" data-i18n="qa_back">К командам QA</a>
+  </div>
+</section>
 <!-- SPECS -->
 <section class="block" data-reveal id="specs">
   <div class="wrap">
     <div class="sec-head"><span class="sec-no">◆</span><h2 data-i18n="specs_h">Коротко о проекте</h2></div>
     <div class="table-wrap"><table class="t">
       <tr><th data-i18n="th_fact">Факт</th><th data-i18n="th_val">Значение</th></tr>
-      <tr><td data-i18n="f_net">Сети из коробки</td><td class="num">4 — Robinhood 46630 · Flop · Arc 5042002 · vibe/vibe</td></tr>
+      <tr><td data-i18n="f_net">Сети из коробки</td><td class="num">Robinhood 46630 · Arc 5042002 · vibe/vibe · Flop (stub)</td></tr>
       <tr><td data-i18n="f_tests">Тесты</td><td class="num" data-i18n="f_tests_v">pytest · контрактные сценарии · CI</td></tr>
       <tr><td data-i18n="f_wallet">Генерация</td><td class="num" data-i18n="f_wallet_v">BIP-39 · ~60 кошельков/сек · AES-256-GCM</td></tr>
       <tr><td data-i18n="f_rpc">RPC-слой</td><td class="num" data-i18n="f_rpc_v">мульти-RPC · EMA · circuit breaker · TTL-кэши</td></tr>

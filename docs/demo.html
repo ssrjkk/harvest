@@ -73,21 +73,21 @@ try{if(!matchMedia("(prefers-reduced-motion: reduce)").matches){document.documen
 
       <div class="wstep" id="w1">
         <p class="wtitle" data-i18n="w_q1">Что будем фармить?</p>
-        <p class="note" data-i18n="w_q1s">Фарм здесь — учебные транзакции в тестовой сети. Деньги ненастоящие, ничего не стоит.</p>
+        <p class="note" data-i18n="w_q1s">Этот конструктор готовит конфиг для тестовых транзакций. Сайт их не отправляет. Краны и RPC могут иметь реальные квоты или платные условия.</p>
         <div class="optgrid">
           <button class="opt sel" data-net="vibevibe" type="button"><b>vibe/vibe</b><span class="meta">chain 46630 · ETH</span><span class="odesc" data-i18n="wd_v">Токены и запуски. Обычно с неё и начинают.</span><span class="pill ok" data-i18n="w_rec">спокойный старт</span></button>
           <button class="opt" data-net="robinhood" type="button"><b>Robinhood Chain</b><span class="meta">chain 46630 · ETH</span><span class="odesc" data-i18n="wd_r">Основная тестовая сеть: переводы и обмены.</span></button>
           <button class="opt" data-net="arc" type="button"><b>Arc (Minara)</b><span class="meta">chain 5042002 · ARC</span><span class="odesc" data-i18n="wd_a">Запуски токенов и торговля. Активнее, больше событий в логе.</span></button>
-          <button class="opt" data-net="flop" type="button"><b>Flop Labs</b><span class="meta">chain 99999 · FLOP</span><span class="odesc" data-i18n="wd_f">Вычисления и стейкинг. Сеть-заглушка для опытов.</span></button>
+          <button class="opt" data-net="flop" type="button"><b>Flop Labs</b><span class="meta">chain 99999 · FLOP</span><span class="odesc" data-i18n="wd_f">Заглушка: исполнение заблокировано до настройки разрешённой сети.</span></button>
           <button class="opt" data-net="simple" type="button"><b>Simple</b><span class="meta">chain 46630 · ETH</span><span class="odesc" data-i18n="wd_s">Только переводы: самый тихий режим.</span></button>
         </div>
       </div>
 
       <div class="wstep" id="w2" hidden>
         <p class="wtitle" data-i18n="w_q2">Какой масштаб?</p>
-        <div class="field"><label data-i18n="sc_h">Сценарий проверки</label>
-          <div class="seg" id="wS"><button data-s="smoke" class="on" type="button" data-i18n="sc_smoke">Smoke — чейн жив?</button><button data-s="load" type="button" data-i18n="sc_load">Load — держит нагрузку?</button><button data-s="soak" type="button" data-i18n="sc_soak">Soak — стабилен долго?</button><button data-s="chaos" type="button" data-i18n="sc_chaos">Chaos — пустой бак</button></div>
-          <p class="note" data-i18n="sc_s">Smoke: 5 кошельков, 2 круга. Load: 200×5. Soak: 50×20. Chaos: 100×5 без крана — негативный путь.</p></div>
+        <div class="field"><label data-i18n="sc_h">Пресет транзакционного прогона</label>
+          <div class="seg" id="wS"><button data-s="smoke" class="on" type="button" data-i18n="sc_smoke">5 кошельков</button><button data-s="load" type="button" data-i18n="sc_load">200 кошельков</button><button data-s="soak" type="button" data-i18n="sc_soak">50 кошельков</button><button data-s="chaos" type="button" data-i18n="sc_chaos">Без крана</button></div>
+          <p class="note" data-i18n="sc_s">Это настройки количества кошельков, циклов и крана, а не формальные QA-вердикты. Для проверки без транзакций используйте команды QA на главной.</p></div>
         <div class="field"><label for="wW"><span data-i18n="w_wallets">Кошельков</span>: <b class="num" id="wWVal">10</b></label>
           <input type="range" id="wW" min="1" max="200" value="10" step="1" aria-valuetext="10 wallets">
           <p class="note" data-i18n="w_wallets_s">Кошельки создаются сами. Для первой пробы хватит 5–10.</p></div>

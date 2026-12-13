@@ -64,10 +64,11 @@ if(map[h])location.replace(map[h]+"#"+h);
 <div class="hero win" data-reveal id="top">
   <div class="titlebar"><span data-i18n="hero_kicker">ТЕСТНЕТЫ · PYTHON 3.12 · MIT</span><span data-i18n="hero_kicker_r">БЕЗ ОБЕЩАНИЙ ДРОПА</span></div>
   <div class="wrap">
-    <h1><span data-i18n="h1">Чужие тестнеты — под нагрузкой.</span><br><em data-i18n="h1e">Ботами, по сценариям.</em></h1>
-    <p class="lede" data-i18n="lede">harvest — QA-стенд для EVM-тестнетов: поднимает флот кошельков с поведенческими персонами, топит чейн транзакциями по сценарию и показывает здоровье сети и отчёт прогона. Написан на Python, работает с вашей машины.</p>
+    <h1><span data-i18n="h1">Проверяйте EVM-тестнеты.</span><br><em data-i18n="h1e">От RPC до отчёта.</em></h1>
+    <p class="lede" data-i18n="lede">harvest — локальный QA-стенд: проверка RPC без транзакций, наблюдение за блоками, симуляция отказов и параллельных прогонов. Отдельный режим выполняет тестовые транзакции и собирает метрики кошельков.</p>
     <div class="hero-cta">
-      <a class="btn accent" href="field.html" data-i18n="cta_live">Открыть поле</a>
+      <a class="btn accent" href="#qa-scenarios" data-i18n="qa_cta">Запустить QA-проверку</a>
+      <a class="btn" href="field.html" data-i18n="cta_live">Открыть поле</a>
       <a class="btn" href="demo.html" data-i18n="cta_demo">Попробовать в демо</a>
       <a class="btn" href="https://t.me/harvest_testnet_bot" target="_blank" rel="noopener" data-i18n="cta_bot">Telegram-бот</a>
     </div>
@@ -76,7 +77,7 @@ if(map[h])location.replace(map[h]+"#"+h);
     <div class="hero-grid">
       <div class="stat-table"><table>
         <tr><th colspan="2" data-i18n="hg_t">Что внутри</th></tr>
-        <tr><td data-i18n="hg_nets">Сети</td><td class="num" data-i18n="hg_nets_v">4 тестовые · Robinhood, Flop, Arc, vibe/vibe</td></tr>
+        <tr><td data-i18n="hg_nets">Сети</td><td class="num" data-i18n="hg_nets_v">4 профиля · 2 chain ID + заглушка Flop</td></tr>
         <tr><td data-i18n="hg_control">Управление</td><td class="num" data-i18n="hg_control_v">Python CLI · меню · веб-портал · Telegram</td></tr>
         <tr><td data-i18n="hg_themes">Темы / языки</td><td class="num" data-i18n="hg_themes_v">Paper · Ink · Moss · Terminal / RU · EN</td></tr>
         <tr><td data-i18n="hg_license">Лицензия</td><td class="num" data-i18n="hg_license_v">MIT · код можно читать и менять</td></tr>
@@ -88,6 +89,41 @@ python main.py</pre></div>
     </div>
   </div>
 </div>
+
+<!-- QA scenarios: commands are copied, never executed by the static site. -->
+<section class="block" data-reveal id="qa-scenarios">
+  <div class="wrap">
+    <div class="sec-head"><span class="sec-no">01</span><h2 data-i18n="qa_title">Четыре проверяемых сценария</h2></div>
+    <p class="sec-sub" data-i18n="qa_intro">Выполняйте команды локально после установки зависимостей. Каждый прогон создаёт JSON-отчёт с ID, временем, шагами и вердиктом. Сайт не запускает команды за вас.</p>
+    <div class="qa-grid">
+      <article class="card qa-card">
+        <div class="qa-meta"><span class="pill ok" data-i18n="qa_read">Только чтение</span><span class="mono">01 / RPC</span></div>
+        <h3>Smoke</h3><p data-i18n="qa_smoke_desc">Проверка chain ID, высоты и получения конкретного блока.</p>
+        <pre class="code" id="qaSmoke">python tools/run_rpc_scenario.py --config config_arc.yaml --store qa-runs.db<button class="btn small copy-btn" data-copy="qaSmoke" type="button"><span data-i18n="copy">копировать</span></button></pre>
+      </article>
+      <article class="card qa-card">
+        <div class="qa-meta"><span class="pill ok" data-i18n="qa_read">Только чтение</span><span class="mono">02 / RPC</span></div>
+        <h3>Soak</h3><p data-i18n="qa_soak_desc">Короткое окно из повторных проб. PASS требует роста высоты блока; это не длительный стресс-тест.</p>
+        <pre class="code" id="qaSoak">python tools/run_rpc_scenario.py --config config_arc.yaml --scenario soak --samples 3 --interval 10 --store qa-runs.db<button class="btn small copy-btn" data-copy="qaSoak" type="button"><span data-i18n="copy">копировать</span></button></pre>
+      </article>
+      <article class="card qa-card">
+        <div class="qa-meta"><span class="pill warn" data-i18n="qa_local">Симуляция</span><span class="mono">03 / OFFLINE</span></div>
+        <h3>Chaos</h3><p data-i18n="qa_chaos_desc">Шесть синтетических отказов и проверок восстановления. Не измеряет доступность реального RPC.</p>
+        <pre class="code" id="qaChaos">python tools/run_rpc_scenario.py --chaos-offline --store qa-runs.db<button class="btn small copy-btn" data-copy="qaChaos" type="button"><span data-i18n="copy">копировать</span></button></pre>
+      </article>
+      <article class="card qa-card">
+        <div class="qa-meta"><span class="pill warn" data-i18n="qa_local">Симуляция</span><span class="mono">04 / OFFLINE</span></div>
+        <h3>Load</h3><p data-i18n="qa_load_desc">До 24 локальных прогонов, изоляция и p50/p95. Без нагрузки на публичный RPC.</p>
+        <pre class="code" id="qaLoad">python tools/run_rpc_scenario.py --load-offline --runs 12 --concurrency 3 --store qa-runs.db<button class="btn small copy-btn" data-copy="qaLoad" type="button"><span data-i18n="copy">копировать</span></button></pre>
+      </article>
+    </div>
+    <div class="qa-legend">
+      <p data-i18n="qa_verdicts">PASS — выполнены критерии сценария. FAIL — нарушен критерий. INCONCLUSIVE — недостаточно наблюдений. BLOCKED — прогон не допущен.</p>
+      <p data-i18n="qa_archive">История: python tools/run_rpc_scenario.py --history --store qa-runs.db. Архив локальный и не публикуется на поле.</p>
+      <a class="btn" href="docs.html#qa-guide" data-i18n="qa_more">Как читать результаты</a>
+    </div>
+  </div>
+</section>
 
 <!-- 02 LETTER -->
 <section class="block" data-reveal id="overview">
@@ -110,7 +146,7 @@ python main.py</pre></div>
       <li><b data-i18n="lim1_h">Только тестнеты</b><span data-i18n="lim1_p">Никакого мейннета, реальных денег и реальных ключей. Это песочница для практики, а не способ заработать.</span></li>
       <li><b data-i18n="lim2_h">Без гарантий</b><span data-i18n="lim2_p">Проект не обещает дроп, поинты или прибыль. Тестнет может закрыться, правила могут поменяться, активность могут не засчитать.</span></li>
       <li><b data-i18n="lim3_h">Ключи у вас</b><span data-i18n="lim3_p">Демо-генератор хранит ключи только в памяти вкладки. Ферма хранит их в вашей БД; для шифрования нужен мастер-ключ. Резервные копии — ваша ответственность.</span></li>
-      <li><b data-i18n="lim4_h">Не «всё само»</b><span data-i18n="lim4_p">Конфиги, RPC и контракты иногда нужно править руками. Если сеть — заглушка, часть действий будет пропущена, и это нормально.</span></li>
+      <li><b data-i18n="lim4_h">Не «всё само»</b><span data-i18n="lim4_p">Конфиги, RPC и контракты нужно проверять вручную. Неизвестные chain ID блокируются; адрес или селектор не подтверждает ABI.</span></li>
     </ul>
   </div>
 </section>
@@ -118,7 +154,7 @@ python main.py</pre></div>
 <!-- 03 NETWORKS -->
 <section class="block" data-reveal id="networks">
   <div class="wrap">
-    <div class="sec-head"><span class="sec-no">03</span><h2 data-i18n="s2_h">Четыре тестовые сети</h2></div>
+    <div class="sec-head"><span class="sec-no">03</span><h2 data-i18n="s2_h">Сети и профили</h2></div>
     <p class="sec-sub" data-i18n="s2_sub">Выбор сети — в меню main.py или флагом --config. У каждой сети свой конфиг и своя БД. Для плотного фарма без контрактов есть config.simple.yaml: только переводы, gas_limit 21000.</p>
     <div class="table-wrap"><table class="t">
       <tr><th data-i18n="n_net">Сеть</th><th data-i18n="n_cfg">Конфиг</th><th>chain_id</th><th data-i18n="n_cur">Валюта</th><th data-i18n="n_act">Действия</th></tr>
@@ -127,7 +163,7 @@ python main.py</pre></div>
       <tr><td><b>Arc (Minara.Fun)</b></td><td class="mono">config_arc.yaml</td><td class="num">5042002</td><td>ARC</td><td class="mono">arc_launch/trade/add_liquidity + transfer</td></tr>
       <tr><td><b>vibe/vibe</b> <span class="note" data-i18n="net_vibe_note">— launchpad на Robinhood</span></td><td class="mono">config_vibevibe.yaml</td><td class="num">46630</td><td>ETH</td><td class="mono" data-i18n="net_vibe_act">transfer · buy/sell — если настроен signer_key</td></tr>
     </table></div>
-    <p class="note" data-i18n="net_note">99999 у Flop — маркер-заглушка: переводы работают, контрактные вызовы без реальных адресов откатываются на transfer. Это не ошибка конфига.</p>
+    <p class="note" data-i18n="net_note">Flop 99999 — заглушка: подписание и отправка транзакций блокируются, пока сеть не добавлена в список разрешённых тестнетов.</p>
     <p class="note" data-i18n="vibe_note">* В shipped config_vibevibe.yaml включён transfer. buy/sell на VibePassMarket требуют EIP-712 подписи TradeIntent ключом tradeSigner (vibevibe.signer_key или env FARMER_VIBE_SIGNER_KEY). Без ключа они пропускаются; transfer, claimRewards и stake работают. ABI — в abi/vibevibe.json.</p>
     <pre class="code" id="codeVibe">python auto.py --config config_vibevibe.yaml --wallets 50 --cycles 5
 python auto.py --config config.simple.yaml --wallets 200 --cycles 2<button class="btn small copy-btn" data-copy="codeVibe" type="button"><span data-i18n="copy">копировать</span></button></pre>

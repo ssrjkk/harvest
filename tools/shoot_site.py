@@ -231,6 +231,13 @@ def _matrix(browser, args, out: Path) -> int:
                         assert page.locator("#liveAlert").is_visible()
                         assert not page.locator("#staleAlert").is_visible()
                         page.unroute("**/state.json?*")
+                    if pg == "index.html":
+                        assert page.locator("#qa-scenarios .qa-card").count() == 4
+                        assert page.locator("#qa-scenarios .qa-meta .pill.ok").count() == 2
+                        assert page.locator("#qa-scenarios .qa-meta .pill.warn").count() == 2
+                        assert page.locator("#qaSmoke").text_content().startswith("python tools/run_rpc_scenario.py")
+                    if pg == "docs.html":
+                        assert page.locator("#qa-guide tbody tr").count() == 4
                     if pg == "demo.html":
                         check_parallelism_calculator(page)
                     metrics = page.evaluate(METRICS)
