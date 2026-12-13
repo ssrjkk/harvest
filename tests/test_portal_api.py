@@ -71,6 +71,10 @@ class _StubDaemon:
         self.switched.append(slug)
         return slug == "vibevibe"
 
+    async def start_network(self, slug: str) -> tuple[bool, bool]:
+        known = await self.switch_to(slug)
+        return known, await self.start() if known else False
+
     async def list_groups(self) -> list:
         return self.groups
 

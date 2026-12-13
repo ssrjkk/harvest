@@ -629,10 +629,9 @@ async def api_network_farm(request: web.Request) -> web.Response:
         return _json({"error": "unknown action"}, status=400)
     _audit(request, f"network:{slug}:{action}")
     if action == "start":
-        switched = await daemon.switch_to(slug)
-        if not switched:
+        known, ok = await daemon.start_network(slug)
+        if not known:
             return _json({"error": "unknown network"}, status=404)
-        ok = await daemon.start()
     else:
         ok = await daemon.stop()
     await broadcast_ws(request.app, "network", {"network": slug, "action": action, "ok": ok, **daemon.run_state()})

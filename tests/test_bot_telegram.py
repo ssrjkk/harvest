@@ -176,6 +176,10 @@ class _NetDaemon:
             return True
         return False
 
+    async def start_network(self, slug):
+        known = await self.switch_to(slug)
+        return known, await self.start() if known else False
+
     async def start(self):
         self.started += 1
         self.running = True

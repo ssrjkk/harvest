@@ -736,3 +736,35 @@ class TestMetricsRecorder(FarmProxyTestBase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
+class TestAtomicNetworkStart(unittest.IsolatedAsyncioTestCase):
+    async def test_switch_and_start_cannot_interleave(self):
+        daemon = FarmDaemon("config.yaml", "unused.db")
+        entered, release = asyncio.Event(), asyncio.Event()
+        seen = []
+
+        async def fake_start(cycles):
+            entered.set()
+            await release.wait()
+            seen.append((daemon.current, daemon.farm_config, daemon.db_path, cycles))
+            return True
+
+        with mock.patch.object(daemon, "_start_locked", side_effect=fake_start):
+            self.assertEqual(await daemon.start_network("unknown"), (False, False))
+            task = asyncio.create_task(daemon.start_network("arc", cycles=3))
+            await entered.wait()
+            other = asyncio.create_task(daemon.switch_to("robinhood"))
+            await asyncio.sleep(0)
+            self.assertFalse(other.done())
+            self.assertEqual(daemon.current, "arc")
+            release.set()
+            self.assertEqual(await task, (True, True))
+            self.assertTrue(await other)
+        self.assertEqual(seen, [("arc", "config_arc.yaml", "farming_arc.db", 3)])
+        self.assertEqual(daemon.current, "robinhood")
+
+    async def test_known_network_start_failure_is_not_unknown(self):
+        daemon = FarmDaemon("config.yaml", "unused.db")
+        with mock.patch.object(daemon, "_start_locked", return_value=False):
+            self.assertEqual(await daemon.start_network("arc"), (True, False))

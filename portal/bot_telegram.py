@@ -2513,11 +2513,10 @@ def build_dispatcher(cfg: PortalConfig, daemon: FarmDaemon, monitor: LiveMonitor
 
             if data.startswith("network:start:"):
                 slug = data.split(":", 2)[2]
-                switched = await daemon.switch_to(slug)
-                if not switched:
+                known, ok = await daemon.start_network(slug)
+                if not known:
                     await call.message.answer("[err] Неизвестная сеть.")
                     return
-                ok = await daemon.start()
                 await call.message.answer(
                     f"[{'ok' if ok else 'err'}] Прогон {_esc(slug)}: {'запущен' if ok else 'не запустился'}"
                 )

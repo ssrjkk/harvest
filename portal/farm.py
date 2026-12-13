@@ -166,27 +166,39 @@ class FarmDaemon:
         if n is None:
             return False
         async with self._mgmt:
-            if self.running:
-                # Дренаж ограничен abort_pending в чанке (взятые докручиваются,
-                # не взятые сбрасываются): висим не дольше самого медленного
-                # кошелька, а не всего чанка. HTTP-стоп при этом не блокируется
-                # вовсе (fire-and-forget в api_farm_action).
-                self._stop.set()
-                assert self._task is not None
-                await self._task
-                self._task = None
-            await self._shutdown_pool()
-            if self.db is not None:
-                try:
-                    await self.db.close()
-                except Exception:  # noqa: BLE001
-                    pass
-                self.db = None
-            self.config = None
-            self.farm_config = n["config"]
-            self.db_path = n["db"]
-            self.current = slug
-            return True
+            return await self._switch_locked(slug, n)
+
+    async def start_network(self, slug: str, cycles: int = 0) -> tuple[bool, bool]:
+        """Atomically select and start a network; return (known_network, started)."""
+        n = network_by_slug(slug)
+        if n is None:
+            return False, False
+        async with self._mgmt:
+            await self._switch_locked(slug, n)
+            return True, await self._start_locked(cycles)
+
+    async def _switch_locked(self, slug: str, n: dict) -> bool:
+        if self.running:
+            # Дренаж ограничен abort_pending в чанке (взятые докручиваются,
+            # не взятые сбрасываются): висим не дольше самого медленного
+            # кошелька, а не всего чанка. HTTP-стоп при этом не блокируется
+            # вовсе (fire-and-forget в api_farm_action).
+            self._stop.set()
+            assert self._task is not None
+            await self._task
+            self._task = None
+        await self._shutdown_pool()
+        if self.db is not None:
+            try:
+                await self.db.close()
+            except Exception:  # noqa: BLE001
+                pass
+            self.db = None
+        self.config = None
+        self.farm_config = n["config"]
+        self.db_path = n["db"]
+        self.current = slug
+        return True
 
     def run_state(self) -> dict:
         return {
@@ -196,31 +208,34 @@ class FarmDaemon:
 
     async def start(self, cycles: int = 0) -> bool:
         async with self._mgmt:
-            if self.running:
-                return False
-            if self.pool is None or self.pool._closed:
-                # run_forever по завершении сам закрывает ресурсы пула (core/pool.py).
-                # После стопа строим СВЕЖИЙ пул, иначе следующий фарм упадёт
-                # на закрытых Network/BatchWriter.
-                self.pool = None
-                await self.connect()
-            # Одна ферма на одной БД: если другой процесс (main.py/auto.py) уже
-            # держит SingleInstance-лок, фарм не запускаем — дашборд продолжает жить.
-            guard = SingleInstance(default_lock_path(self.db_path))
-            if not guard.acquire():
-                logger.warning(
-                    "Другой экземпляр фармера уже работает на этой БД (%s) — фарм не запущен",
-                    self.db_path,
-                )
-                await self._alert("⚠️ Прогон не запустился: другой экземпляр уже работает на этой БД.")
-                return False
-            self._guard = guard
-            self._stop = asyncio.Event()
-            self._cycles = max(0, int(cycles))
-            self._task = asyncio.create_task(self._run())
-            self._start_cycle_watch()
-            self._faucet_check_task = asyncio.get_running_loop().create_task(self._check_faucet_once())
-            return True
+            return await self._start_locked(cycles)
+
+    async def _start_locked(self, cycles: int) -> bool:
+        if self.running:
+            return False
+        if self.pool is None or self.pool._closed:
+            # run_forever по завершении сам закрывает ресурсы пула (core/pool.py).
+            # После стопа строим СВЕЖИЙ пул, иначе следующий фарм упадёт
+            # на закрытых Network/BatchWriter.
+            self.pool = None
+            await self.connect()
+        # Одна ферма на одной БД: если другой процесс (main.py/auto.py) уже
+        # держит SingleInstance-лок, фарм не запускаем — дашборд продолжает жить.
+        guard = SingleInstance(default_lock_path(self.db_path))
+        if not guard.acquire():
+            logger.warning(
+                "Другой экземпляр фармера уже работает на этой БД (%s) — фарм не запущен",
+                self.db_path,
+            )
+            await self._alert("⚠️ Прогон не запустился: другой экземпляр уже работает на этой БД.")
+            return False
+        self._guard = guard
+        self._stop = asyncio.Event()
+        self._cycles = max(0, int(cycles))
+        self._task = asyncio.create_task(self._run())
+        self._start_cycle_watch()
+        self._faucet_check_task = asyncio.get_running_loop().create_task(self._check_faucet_once())
+        return True
 
     async def _run(self) -> None:
         assert self.pool is not None
