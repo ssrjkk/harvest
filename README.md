@@ -113,6 +113,7 @@ python tools/run_rpc_scenario.py --history --store qa-runs.db --limit 20
 
 All completed verdicts, including blocked configuration attempts, can be stored.
 The archive is opt-in, preserves run IDs without overwriting, and is not published.
+Existing wallet or unrelated SQLite databases are refused rather than modified.
 History reads are bounded to 100 reports. Exit 3 signals an archive I/O error;
 a generated run report remains on stdout even if storage fails. No automatic
 retention or web access is implemented yet.

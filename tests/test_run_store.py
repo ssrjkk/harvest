@@ -1,6 +1,8 @@
 """Local QA archive tests, using only isolated temporary databases."""
 
 import sqlite3
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from uuid import uuid4
 
 import pytest
@@ -54,3 +56,52 @@ def test_invalid_report_not_saved(tmp_path, changes):
 def test_history_limit(tmp_path, limit):
     with pytest.raises(ValueError):
         recent_runs(tmp_path / "qa-runs.db", limit)
+
+
+def test_existing_wallet_db_unchanged(tmp_path):
+    path = tmp_path / "wallets.db"
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("CREATE TABLE wallets (address TEXT)")
+        db.execute("INSERT INTO wallets VALUES ('fixture')")
+    original = path.read_bytes()
+    with pytest.raises(ValueError, match="Not a Harvest"):
+        save_run(path, report())
+    with pytest.raises(ValueError, match="Not a Harvest"):
+        recent_runs(path)
+    assert path.read_bytes() == original
+
+
+def test_foreign_application_id_rejected(tmp_path):
+    path = tmp_path / "foreign.db"
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("PRAGMA application_id = 123")
+    with pytest.raises(ValueError, match="Not a Harvest"):
+        save_run(path, report())
+
+
+def test_legacy_archive_only_adopted_if_schema_matches(tmp_path):
+    path = tmp_path / "legacy.db"
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("CREATE TABLE qa_runs (seq INTEGER PRIMARY KEY, run_id TEXT UNIQUE, report TEXT)")
+    assert recent_runs(path) == []
+    item = report()
+    save_run(path, item)
+    assert recent_runs(path) == [item]
+    with closing(sqlite3.connect(path)) as db:
+        assert db.execute("PRAGMA application_id").fetchone()[0] == 0x48415256
+
+
+def test_wrong_legacy_schema_rejected(tmp_path):
+    path = tmp_path / "wrong.db"
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("CREATE TABLE qa_runs (other TEXT)")
+    with pytest.raises(ValueError, match="Not a Harvest"):
+        save_run(path, report())
+
+
+def test_concurrent_writes_preserve_every_report(tmp_path):
+    path = tmp_path / "qa-runs.db"
+    reports = [report() for _ in range(12)]
+    with ThreadPoolExecutor(max_workers=4) as executor:
+        list(executor.map(lambda item: save_run(path, item), reports))
+    assert {r["run_id"] for r in recent_runs(path)} == {r["run_id"] for r in reports}

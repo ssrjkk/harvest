@@ -14,6 +14,25 @@ from uuid import UUID
 
 _STATUSES = {"pass", "fail", "blocked", "inconclusive"}
 MAX_HISTORY = 100
+# HARV, a SQLite application identifier for the dedicated archive.
+_APPLICATION_ID = 0x48415256
+
+
+def _check_archive(db: sqlite3.Connection, *, allow_empty: bool = False) -> None:
+    app_id = db.execute("PRAGMA application_id").fetchone()[0]
+    if app_id == _APPLICATION_ID:
+        return
+    if app_id != 0:
+        raise ValueError("Not a Harvest QA archive")
+    objects = db.execute("SELECT name, type FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'").fetchall()
+    if allow_empty and not objects:
+        return
+    # Accept the initial unmarked QA-only format, but never wallet databases.
+    if objects == [("qa_runs", "table")]:
+        columns = db.execute("PRAGMA table_info(qa_runs)").fetchall()
+        if [column[1] for column in columns] == ["seq", "run_id", "report"]:
+            return
+    raise ValueError("Not a Harvest QA archive")
 
 
 def save_run(path: Path, report: dict) -> None:
@@ -25,6 +44,10 @@ def save_run(path: Path, report: dict) -> None:
         raise ValueError("Unsupported run report")
     payload = json.dumps(report, ensure_ascii=False, allow_nan=False)
     with closing(sqlite3.connect(path, timeout=5)) as db, db:
+        # Serialize initial schema selection and inserts across CLI processes.
+        db.execute("BEGIN IMMEDIATE")
+        _check_archive(db, allow_empty=True)
+        db.execute("PRAGMA application_id = 1212240470")
         db.execute("""
             CREATE TABLE IF NOT EXISTS qa_runs (
                 seq INTEGER PRIMARY KEY,
@@ -42,5 +65,6 @@ def recent_runs(path: Path, limit: int = 20) -> list[dict]:
     if not path.exists():
         return []
     with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=5)) as db:
+        _check_archive(db)
         rows = db.execute("SELECT report FROM qa_runs ORDER BY seq DESC LIMIT ?", (limit,)).fetchall()
     return [json.loads(row[0]) for row in rows]
