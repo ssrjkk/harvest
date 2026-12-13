@@ -280,6 +280,7 @@ def register_miniapp(app: web.Application, *, cfg_key, daemon_key) -> None:
             return _deny()
         cfg, daemon, tg_id, _first = ctx
         payload = await _state_payload(daemon, tg_id, getattr(daemon, "db_path", None))
+        payload["secret_export"] = cfg.telegram_secret_export_allowed(tg_id)
         tag = _etag_of(payload)
         if request.headers.get("If-None-Match") == tag:
             return web.Response(status=304)

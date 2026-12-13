@@ -256,6 +256,23 @@ class TestFarmDaemonExport(unittest.TestCase):
 
 
 class TestWalletsExportApi(PortalExportTestBase, unittest.IsolatedAsyncioTestCase):
+    async def test_export_capability_matches_authorization_and_transport(self):
+        client, app = await self._client(allow_insecure=False)
+        async with client:
+            anon = await (await client.get("/api/me")).json()
+            self.assertFalse(anon["secret_export"])
+            _authed(client, app)
+            insecure = await (await client.get("/api/me")).json()
+            self.assertFalse(insecure["secret_export"])
+            cfg = app[api.KEY_CFG]
+            cfg.trust_proxy = True
+            headers = {"X-Forwarded-Proto": "https"}
+            secure = await (await client.get("/api/me", headers=headers)).json()
+            self.assertTrue(secure["secret_export"])
+            cfg.allow_secret_export = False
+            disabled = await (await client.get("/api/me", headers=headers)).json()
+            self.assertFalse(disabled["secret_export"])
+
     async def test_export_requires_auth(self):
         client, _app = await self._client()
         async with client:

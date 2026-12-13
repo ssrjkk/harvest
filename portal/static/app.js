@@ -4,6 +4,7 @@ const $ = (id) => document.getElementById(id);
 let actionsSeries = [], errorsSeries = [], procSeries = [];
 let networks = [];
 let stoppingRequested = false;
+let exportAllowed = false, exportBusy = false;
 // HTTP-опрос при обрыве /ws (live-кадры идут каждые WS_PUSH_S=3с с бэка).
 // Таблицы (история, кошельки) тяжёлые — опрашиваем в 3 раза реже.
 const refreshMs = 4000;
@@ -541,17 +542,32 @@ function toast(msg) {
 }
 
 /* ── EXPORT ─────────────────────────────────────────────────── */
+function updateExportControls(allowed) {
+  exportAllowed = allowed === true;
+  for (const id of ["btnExportCsv", "btnExportJson"]) {
+    $(id).disabled = !exportAllowed || exportBusy;
+  }
+  $("exportHint").textContent = exportAllowed
+    ? "CSV/JSON содержат секреты тестовых кошельков. Храните файл локально и безопасно."
+    : "Экспорт ключей недоступен: требуется явное разрешение администратора и защищённое соединение.";
+}
 async function exportWallets(fmt) {
+  if (!exportAllowed || exportBusy) return;
+  exportBusy = true;
+  updateExportControls(exportAllowed);
   // Только POST: GET-экспорт убран с сервера — top-level навигация
   // несла бы SameSite=Lax куку (drive-by download ключей).
   try {
+    if (!await uiConfirm("Экспорт ключей", "Файл содержит приватные ключи тестовых кошельков. Продолжить?", "Скачать")) return;
     const r = await fetch("/api/wallets/export?format=" + encodeURIComponent(fmt), {
       method: "POST",
       credentials: "same-origin",
     });
     if (!r.ok) {
-      const t = await r.text().catch(() => "");
-      throw new Error(t || ("HTTP " + r.status));
+      if (r.status === 403) updateExportControls(false);
+      if (r.status === 401) { location.href = "/login"; return; }
+      const body = await r.json().catch(() => ({}));
+      throw new Error(body.error || ("HTTP " + r.status));
     }
     const blob = await r.blob();
     const a = document.createElement("a");
@@ -563,6 +579,9 @@ async function exportWallets(fmt) {
     setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   } catch (e) {
     toast("Экспорт: " + e.message);
+  } finally {
+    exportBusy = false;
+    updateExportControls(exportAllowed);
   }
 }
 
@@ -947,6 +966,7 @@ async function saveBalanceAlerts() {
 async function init() {
   const me = await j("/api/me");
   if ($("who")) $("who").textContent = me.name || "—";
+  updateExportControls(me.secret_export);
 
   const tg = window.Telegram?.WebApp;
   if (tg) { tg.ready(); tg.expand(); }

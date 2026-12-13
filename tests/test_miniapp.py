@@ -172,6 +172,8 @@ class TestSecretExportAccess(MiniBase):
     async def test_export_disabled_and_non_owner(self):
         for env in ({"PORTAL_ALLOW_TELEGRAM_SECRET_EXPORT": "0"}, {"TELEGRAM_OWNER_ID": "999"}):
             client = await self._client(**env)
+            state = await client.get("/api/miniapp/state", headers=self._h(_init()))
+            self.assertFalse((await state.json())["secret_export"])
             for route in ("token", "request"):
                 response = await client.post(
                     f"/api/miniapp/export/{route}", json={"format": "csv"}, headers=self._h(_init())
@@ -248,6 +250,7 @@ class TestUniform401(MiniBase):
         self.assertIn("no-store", resp.headers.get("Cache-Control", ""))
         body = await resp.json()
         self.assertIn("cells", body)
+        self.assertTrue(body["secret_export"])
         text = await (await client.get(
             "/api/miniapp/state", headers=self._h(_init()))).text()
         self.assertNotIn("private_key", text)

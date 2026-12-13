@@ -239,7 +239,7 @@
                   <li>Нажми <span class="badge badge-info">Запустить</span> — портал переключится на сеть, создаст кошельки и начнёт работу по доступным действиям (трансферы, стейкинг, торговля, клейм — что-то может пропускаться, это нормально).</li>
                   <li>Баланс пополняется с крана сети автоматически. Если кран недоступен — закинь тестовые токены вручную (адреса кошельков в разделе «Кошельки»).</li>
                   <li>Мониторь метрики на «Обзор» и в Telegram-боте: <code>/status</code>, живой мониторинг <code>/monitor</code>.</li>
-                  <li>Забирай кошельки с приватными ключами: «Кошельки» → CSV/JSON (или <code>/export</code> в боте).</li>
+                  <li>Экспорт приватных ключей отключён по умолчанию. Включайте его только для доверенного тестового стенда.</li>
                   <li>Смена сети одной кнопкой: выбери другую сеть → «Запустить». У каждой сети своя БД кошельков.</li>
                 </ol>
               </div>
@@ -265,9 +265,10 @@
                 <label for="inWalletCount" class="visually-hidden">Сколько создать</label>
                 <input type="number" id="inWalletCount" min="1" max="50" value="3" style="width:64px;padding:7px 10px;background:var(--bg-2);border:1px solid var(--border);border-radius:var(--radius-sm);color:var(--text-0);font-family:var(--font-data);font-size:12px;outline:none">
                 <button class="btn btn-primary btn-sm" id="btnWalletCreate"><i class="ti ti-plus"></i> Создать</button>
-                <button class="btn btn-ghost btn-sm" id="btnExportCsv"><i class="ti ti-download"></i> CSV</button>
-                <button class="btn btn-ghost btn-sm" id="btnExportJson"><i class="ti ti-download"></i> JSON</button>
+                <button class="btn btn-ghost btn-sm" id="btnExportCsv" disabled aria-describedby="exportHint"><i class="ti ti-download"></i> CSV</button>
+                <button class="btn btn-ghost btn-sm" id="btnExportJson" disabled aria-describedby="exportHint"><i class="ti ti-download"></i> JSON</button>
               </div>
+              <p class="panel-body padded" id="exportHint" role="status">Проверяем разрешение на экспорт…</p>
             </div>
           </section>
 

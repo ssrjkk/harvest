@@ -416,6 +416,8 @@ async def api_me(request: web.Request) -> web.Response:
             "sub": user.get("sub", "") if user else "",
             "google": cfg.google_enabled() and bool(cfg.google_allow_emails or cfg.open_access),
             "password": bool(cfg.password_login and (cfg.password_hash or cfg.master_key)),
+            "secret_export": bool(user and cfg.allow_secret_export and not cfg.open_access
+                                  and (_is_https(request) or cfg.allow_insecure_password)),
         }
     )
 

@@ -6,7 +6,7 @@
   var $ = function (id) { return document.getElementById(id); };
   var screen = $("screen"), tabs = $("tabs"), gate = $("gate"), toastBox = $("toast");
   var state = null, etag = null, pollTimer = 0, tab = "field", nets = [], presets = null;
-  var histRows = [];
+  var histRows = [], dangerRender = 0, exportBusy = false;
   var wiz = { step: 1, net: "vibevibe", wallets: 50, cycles: 5, profile: "normal", faucet: true };
   var GLYPH = { i: "·", w: "■", o: "▣", e: "x", r: "~" };
   var lang = "ru";
@@ -29,6 +29,7 @@
     stop: { ru: "СТОП", en: "STOP" },
     empty: { ru: "пусто", en: "empty" },
     netErr: { ru: "Ошибка сети", en: "Network error" },
+    exportUnavailable: { ru: "Экспорт отключён или доступен только владельцу стенда.", en: "Export disabled or restricted to the rig owner." },
     keysNote: { ru: "Файл содержит приватные ключи. Только тестнет.", en: "File holds private keys. Testnet only." },
     keysAsk: { ru: "Файл содержит приватные ключи. Продолжить?", en: "File holds private keys. Continue?" },
     encPass: { ru: "Пароль для .enc (мин. 4 символа):", en: "Password for .enc (min 4 chars):" },
@@ -280,12 +281,13 @@
       t.textContent = text;
       var useInput = !!inputDef;
       if (wrap) wrap.hidden = !useInput;
-      if (useInput && v) { v.value = inputDef.value || ""; v.placeholder = inputDef.ph || ""; }
+      if (useInput && v) { v.type = inputDef.secret ? "password" : "text"; v.value = inputDef.value || ""; v.placeholder = inputDef.ph || ""; }
       ok.textContent = useInput ? tr("doneBtn") : tr("yesBtn");
       no.textContent = tr("noBtn");
       function onKey(e) { if (e && e.key === "Escape") close(inputDef ? null : false); }
       function close(val) {
         box.hidden = true;
+        if (v) v.value = "";
         ok.onclick = null; no.onclick = null;
         try { document.removeEventListener("keydown", onKey); } catch (e) {}
         res(val);
@@ -306,7 +308,7 @@
     return tmaDialog(text, null);
   }
   function tmaPrompt(text, def) {
-    return tmaDialog(text, { value: def || "" });
+    return tmaDialog(text, { value: def || "", secret: true });
   }
   async function farm(action) {
     if (action === "stop") {
@@ -417,7 +419,10 @@
 
   /* ---------- опасная зона ---------- */
   async function renderDanger() {
-    var s = state || {};
+    var renderId = ++dangerRender;
+    screen.innerHTML = backRow() + '<div class="tma-card"><div class="skel"></div></div>';
+    var s = Object.assign({}, state || {}, { secret_export: false });
+    try { s = await api("/api/miniapp/state"); state = s; lang = s.lang || lang; } catch (e) {}
     var sched = "";
     try {
       var sc = await api("/api/miniapp/scheduler");
@@ -437,18 +442,23 @@
         '<button class="tma-btn" data-alert="0.001">0.001</button>' +
         '<button class="tma-btn" data-alert="off">' + esc(tr("offBtn")) + "</button></div></div>";
     } catch (e) { alerts = ""; }
-    screen.innerHTML = backRow() +
-      '<div class="tma-card"><p>' + esc(tr("keysNote")) + '</p>' +
+    if (tab !== "danger" || renderId !== dangerRender) return;
+    var exportCard = s.secret_export === true ? '<div class="tma-card"><p>' + esc(tr("keysNote")) + '</p>' +
       '<div class="tma-row"><button class="tma-btn" data-exp="csv">CSV</button>' +
       '<button class="tma-btn" data-exp="json">JSON</button></div>' +
       '<div class="tma-row"><button class="tma-btn" data-exp="enc-csv">CSV 🔒</button>' +
-      '<button class="tma-btn" data-exp="enc-json">JSON 🔒</button></div></div>' + sched + alerts +
+      '<button class="tma-btn" data-exp="enc-json">JSON 🔒</button></div></div>' :
+      '<div class="tma-card"><p>' + esc(tr("exportUnavailable")) + '</p></div>';
+    screen.innerHTML = backRow() + exportCard + sched + alerts +
       '<div class="tma-card"><div class="tma-row"><button class="tma-btn" data-mode="1">' + esc(tr("modeBtn")) + ": " +
       esc(s.mode || "novice") + '</button><button class="tma-btn" data-lang="1">' + esc(tr("langBtn")) + ": " +
       esc((s.lang || "ru").toUpperCase()) + "</button></div></div>";
     setMain(null);
   }
   async function doExport(fmt) {
+    if (!state || state.secret_export !== true || exportBusy) return;
+    exportBusy = true;
+    try {
     var confirmed = false;
     try {
       confirmed = await tmaConfirm(tr("keysAsk"));
@@ -471,12 +481,13 @@
       haptic("ok");
       toast(tr("sentChat"));
     } catch (e) { haptic("err"); toast(String(e.message || e)); }
-    setProgress(false);
+    } finally { exportBusy = false; setProgress(false); }
   }
 
   /* ---------- навигация ---------- */
   function go(name) {
     tab = name;
+    dangerRender++;
     var btns = tabs.querySelectorAll("button");
     for (var i = 0; i < btns.length; i++) {
       var on = btns[i].getAttribute("data-tab") === name;
@@ -499,11 +510,12 @@
       var r = await fetch("/api/miniapp/state", { headers: headers });
       if (r.status === 401) { showExpired(); return; }
       if (r.status === 304) return;
+      if (!r.ok) throw new Error("HTTP " + r.status);
       var t = r.headers.get("ETag");
       if (t) etag = t;
       state = await r.json();
       lang = state.lang || lang;
-      if (tab === "field" || force) renderField(state);
+      if (tab === "field") renderField(state);
     } catch (e) {
       if (tab === "field") {
         screen.innerHTML = '<div class="tma-card"><p>' + esc(tr("netErr")) + "</p>" +
@@ -641,12 +653,14 @@
     if (el.getAttribute("data-exp")) { doExport(el.getAttribute("data-exp")); return; }
     if (el.getAttribute("data-mode")) {
       jpost("/api/miniapp/settings", { mode: (state && state.mode === "pro") ? "novice" : "pro" })
-        .then(function () { loadState(true); renderDanger(); });
+        .then(function () { if (tab === "danger") renderDanger(); })
+        .catch(function (e) { toast(String(e.message || e)); });
       return;
     }
     if (el.getAttribute("data-lang")) {
       jpost("/api/miniapp/settings", { lang: (state && state.lang === "en") ? "ru" : "en" })
-        .then(function () { loadState(true); renderDanger(); });
+        .then(function () { if (tab === "danger") renderDanger(); })
+        .catch(function (e) { toast(String(e.message || e)); });
       return;
     }
   });
