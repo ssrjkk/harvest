@@ -281,7 +281,12 @@
               </div>
               <div class="panel-body padded">
                 <p id="qaArchiveHint" role="status">История загружается при открытии раздела.</p>
+                <div class="qa-summary" id="qaSummary" role="status"></div>
                 <div class="qa-filters">
+                  <label for="qaLimit">Последние прогоны
+                    <select id="qaLimit" disabled><option value="20">20</option>
+                      <option value="50">50</option><option value="100">100</option></select>
+                  </label>
                   <label for="qaScenarioFilter">Сценарий
                     <select id="qaScenarioFilter" disabled>
                       <option value="">Все</option><option value="rpc-smoke-v1">RPC Smoke</option>
@@ -302,7 +307,7 @@
                 <div class="table-wrap">
                   <table>
                     <thead><tr><th scope="col">Прогон / сценарий</th><th scope="col">Вердикт</th>
-                    <th scope="col">Сеть</th><th scope="col">Время</th><th scope="col">Шаги</th></tr></thead>
+                    <th scope="col">Сеть / режим</th><th scope="col">Время</th><th scope="col">Шаги / отчёт</th></tr></thead>
                     <tbody id="tQaRuns"></tbody>
                   </table>
                 </div>

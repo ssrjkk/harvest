@@ -46,6 +46,7 @@ def fixture(context, flags, writes):
                         "running": False,
                     })
             elif path == "/api/qa/runs":
+                flags["qa_query"] = url.query
                 if flags.get("qa_error"):
                     route.fulfill(status=503, json={"error": "unavailable"})
                 else:
@@ -118,11 +119,23 @@ def check_portal(browser):
     page.locator('[data-nav="history"]').click()
     expect(page.locator("#tHistory tr")).to_have_count(3)
     expect(page.locator("#tQaRuns")).to_contain_text("PASS")
+    expect(page.locator("#qaSummary")).to_have_text("PASS 3 · FAIL 0 · INCONCLUSIVE 1 · BLOCKED 0")
+    page.locator("#qaLimit").select_option("50")
+    expect(page.locator("#tQaRuns")).to_contain_text("PASS")
+    assert flags["qa_query"] == "limit=50"
+    with page.expect_download() as info:
+        page.locator("#tQaRuns [data-qa-report]").first.click()
+    import json
+
+    downloaded = json.loads(info.value.path().read_text(encoding="utf-8"))
+    assert downloaded["run_id"] == "fixture-run"
+    assert downloaded["steps"][0]["evidence"]["observed_chain_id"] == 46630
     page.locator("#tQaRuns summary").first.click()
     expect(page.locator("#tQaRuns pre")).to_contain_text("observed_chain_id")
     page.locator("#qaScenarioFilter").select_option("rpc-soak-v1")
     expect(page.locator("#tQaRuns")).to_contain_text("no_height_progress_observed")
     expect(page.locator("#qaFilterCount")).to_have_text("Показано 1 из 4")
+    expect(page.locator("#qaSummary")).to_have_text("PASS 0 · FAIL 0 · INCONCLUSIVE 1 · BLOCKED 0")
     page.locator("#qaVerdictFilter").select_option("pass")
     expect(page.locator("#qaFilterCount")).to_have_text("Показано 0 из 4")
     page.locator("#qaScenarioFilter").select_option("rpc-chaos-offline-v1")

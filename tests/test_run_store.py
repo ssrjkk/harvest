@@ -1,5 +1,6 @@
 """Local QA archive tests, using only isolated temporary databases."""
 
+import json
 import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
@@ -7,7 +8,7 @@ from uuid import uuid4
 
 import pytest
 
-from core.run_store import recent_runs, save_run
+from core.run_store import MAX_REPORT_BYTES, MAX_REPORT_STEPS, recent_runs, save_run
 
 
 def report(status="pass"):
@@ -44,6 +45,9 @@ def test_duplicate_id_never_overwrites(tmp_path):
     {"schema_version": 2},
     {"status": "running"},
     {"duration_ms": float("nan")},
+    {"schema_version": True}, {"status": []}, {"run_id": None},
+    {"steps": None}, {"steps": [None]}, {"steps": [{"evidence": []}]},
+    {"steps": [{}] * (MAX_REPORT_STEPS + 1)}, {"reason": "x" * MAX_REPORT_BYTES},
 ])
 def test_invalid_report_not_saved(tmp_path, changes):
     path = tmp_path / "qa-runs.db"
@@ -105,3 +109,38 @@ def test_concurrent_writes_preserve_every_report(tmp_path):
     with ThreadPoolExecutor(max_workers=4) as executor:
         list(executor.map(lambda item: save_run(path, item), reports))
     assert {r["run_id"] for r in recent_runs(path)} == {r["run_id"] for r in reports}
+
+
+def test_marked_archive_with_foreign_table_is_rejected(tmp_path):
+    path = tmp_path / "qa.db"
+    save_run(path, report())
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("CREATE TABLE unrelated (value TEXT)")
+    original = path.read_bytes()
+    with pytest.raises(ValueError, match="Not a Harvest"):
+        recent_runs(path)
+    with pytest.raises(ValueError, match="Not a Harvest"):
+        save_run(path, report())
+    assert path.read_bytes() == original
+
+
+@pytest.mark.parametrize("payload", [
+    "not JSON", "[]", "null", '{"schema_version":1,"status":"pass","steps":[]}',
+    "x" * (MAX_REPORT_BYTES + 1),
+])
+def test_corrupt_or_oversized_report_is_not_silently_returned(tmp_path, payload):
+    path = tmp_path / "qa.db"
+    save_run(path, report())
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("UPDATE qa_runs SET report = ?", (payload,))
+    with pytest.raises(ValueError):
+        recent_runs(path)
+
+
+def test_archived_id_must_match_row(tmp_path):
+    path = tmp_path / "qa.db"
+    save_run(path, report())
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("UPDATE qa_runs SET report = ?", (json.dumps(report()),))
+    with pytest.raises(ValueError, match="ID mismatch"):
+        recent_runs(path)

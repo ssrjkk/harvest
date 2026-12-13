@@ -14,18 +14,18 @@ from uuid import UUID
 
 _STATUSES = {"pass", "fail", "blocked", "inconclusive"}
 MAX_HISTORY = 100
+MAX_REPORT_BYTES = 128 * 1024
+MAX_REPORT_STEPS = 100
 # HARV, a SQLite application identifier for the dedicated archive.
 _APPLICATION_ID = 0x48415256
 
 
 def _check_archive(db: sqlite3.Connection, *, allow_empty: bool = False) -> None:
     app_id = db.execute("PRAGMA application_id").fetchone()[0]
-    if app_id == _APPLICATION_ID:
-        return
-    if app_id != 0:
+    if app_id not in (0, _APPLICATION_ID):
         raise ValueError("Not a Harvest QA archive")
     objects = db.execute("SELECT name, type FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'").fetchall()
-    if allow_empty and not objects:
+    if allow_empty and app_id == 0 and not objects:
         return
     # Accept the initial unmarked QA-only format, but never wallet databases.
     if objects == [("qa_runs", "table")]:
@@ -35,14 +35,33 @@ def _check_archive(db: sqlite3.Connection, *, allow_empty: bool = False) -> None
     raise ValueError("Not a Harvest QA archive")
 
 
+def _encode_report(report: dict) -> str:
+    """Check the minimal v1 report envelope, including legacy reports."""
+    if not isinstance(report, dict):
+        raise ValueError("Invalid run report")
+    run_id = report.get("run_id")
+    if not isinstance(run_id, str) or str(UUID(run_id)) != run_id:
+        raise ValueError("Invalid run ID")
+    status = report.get("status")
+    if type(report.get("schema_version")) is not int or report["schema_version"] != 1:
+        raise ValueError("Unsupported report version")
+    if not isinstance(status, str) or status not in _STATUSES:
+        raise ValueError("Unsupported run verdict")
+    steps = report.get("steps")
+    if not isinstance(steps, list) or len(steps) > MAX_REPORT_STEPS:
+        raise ValueError("Invalid report steps")
+    if any(not isinstance(step, dict) or not isinstance(step.get("evidence", {}), dict) for step in steps):
+        raise ValueError("Invalid step evidence")
+    payload = json.dumps(report, ensure_ascii=False, allow_nan=False)
+    if len(payload.encode("utf-8")) > MAX_REPORT_BYTES:
+        raise ValueError("Report too large")
+    return payload
+
+
 def save_run(path: Path, report: dict) -> None:
     """Commit one finished report. Only call with trusted scenario output."""
+    payload = _encode_report(report)
     run_id = report["run_id"]
-    if str(UUID(run_id)) != run_id:
-        raise ValueError("Invalid run ID")
-    if report.get("schema_version") != 1 or report.get("status") not in _STATUSES:
-        raise ValueError("Unsupported run report")
-    payload = json.dumps(report, ensure_ascii=False, allow_nan=False)
     with closing(sqlite3.connect(path, timeout=5)) as db, db:
         # Serialize initial schema selection and inserts across CLI processes.
         db.execute("BEGIN IMMEDIATE")
@@ -66,5 +85,17 @@ def recent_runs(path: Path, limit: int = 20) -> list[dict]:
         return []
     with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=5)) as db:
         _check_archive(db)
-        rows = db.execute("SELECT report FROM qa_runs ORDER BY seq DESC LIMIT ?", (limit,)).fetchall()
-    return [json.loads(row[0]) for row in rows]
+        rows = db.execute("""
+            SELECT run_id, CASE WHEN length(CAST(report AS BLOB)) <= ? THEN report END
+            FROM qa_runs ORDER BY seq DESC LIMIT ?
+        """, (MAX_REPORT_BYTES, limit)).fetchall()
+    reports = []
+    for run_id, payload in rows:
+        if not isinstance(payload, str):
+            raise ValueError("Invalid or oversized archived report")
+        report = json.loads(payload)
+        _encode_report(report)
+        if report["run_id"] != run_id:
+            raise ValueError("Archived run ID mismatch")
+        reports.append(report)
+    return reports

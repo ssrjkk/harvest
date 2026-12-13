@@ -359,6 +359,7 @@ function hexA(hex, a) {
 /* ── TABLES ─────────────────────────────────────────────────── */
 let qaLoading = false, qaRuns = [];
 function setQaFilters(enabled) {
+  $("qaLimit").disabled = !enabled;
   $("qaScenarioFilter").disabled = !enabled;
   $("qaVerdictFilter").disabled = !enabled;
 }
@@ -367,6 +368,8 @@ function renderQaRuns() {
   const runs = qaRuns.filter(r => (!scenario || r.scenario === scenario) && (!verdict || r.status === verdict));
   const badges = {pass: "badge-ok", fail: "badge-warn", blocked: "", inconclusive: "badge-info"};
   $("qaFilterCount").textContent = "Показано " + runs.length + " из " + qaRuns.length;
+  $("qaSummary").textContent = ["pass", "fail", "inconclusive", "blocked"].map(status =>
+    status.toUpperCase() + " " + runs.filter(run => run.status === status).length).join(" · ");
   $("tQaRuns").innerHTML = runs.map(run => {
     const status = Object.hasOwn(badges, run.status) ? run.status : "unknown";
     const steps = Array.isArray(run.steps) ? run.steps : [];
@@ -379,8 +382,21 @@ function renderQaRuns() {
         <div class="qa-reason">${esc(run.reason || "")}</div>${metrics}</td>
       <td class="num">${run.execution_mode === "synthetic" ? "Симуляция" : esc(run.expected_chain_id ?? "—")}</td>
       <td>${esc(run.started_at || "—")}<br>${esc(run.duration_ms ?? "—")} ms</td>
-      <td><details><summary>Шагов: ${steps.length}</summary><ul>${evidence}</ul></details></td></tr>`;
+      <td><details><summary>Шагов: ${steps.length}</summary><ul>${evidence}</ul></details>
+        <button type="button" class="btn btn-ghost btn-sm" data-qa-report="${esc(run.run_id)}">JSON</button></td></tr>`;
   }).join("") || '<tr><td colspan="5">Нет прогонов по выбранным фильтрам.</td></tr>';
+}
+function downloadQaReport(id) {
+  const run = qaRuns.find(item => item.run_id === id);
+  if (!run) return;
+  const blob = new Blob([JSON.stringify(run, null, 2)], {type: "application/json"});
+  const url = URL.createObjectURL(blob), a = document.createElement("a");
+  a.href = url;
+  a.download = /^[0-9a-f-]{36}$/.test(id) ? "qa-" + id + ".json" : "qa-report.json";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
 async function loadQaRuns() {
   if (qaLoading) return;
@@ -389,8 +405,13 @@ async function loadQaRuns() {
   button.disabled = true;
   setQaFilters(false);
   hint.textContent = "Загрузка архива…";
+  qaRuns = [];
+  rows.textContent = "";
+  $("qaSummary").textContent = "";
+  $("qaFilterCount").textContent = "";
   try {
-    const data = await j("/api/qa/runs?limit=20");
+    const limit = $("qaLimit").value;
+    const data = await j("/api/qa/runs?limit=" + encodeURIComponent(limit));
     if (data.enabled !== true) {
       hint.textContent = "Архив QA отключён администратором.";
       qaRuns = [];
@@ -1081,6 +1102,11 @@ async function init() {
   if ($("btnGroupAdd")) $("btnGroupAdd").onclick = addGroup;
 
   if ($("btnQaRefresh")) $("btnQaRefresh").onclick = loadQaRuns;
+  $("qaLimit").onchange = loadQaRuns;
+  $("tQaRuns").onclick = event => {
+    const button = event.target.closest("[data-qa-report]");
+    if (button) downloadQaReport(button.dataset.qaReport);
+  };
   $("qaScenarioFilter").onchange = renderQaRuns;
   $("qaVerdictFilter").onchange = renderQaRuns;
   if ($("btnRpcRefresh")) $("btnRpcRefresh").onclick = loadRpcHealth;
