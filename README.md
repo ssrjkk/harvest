@@ -136,6 +136,18 @@ reorganizations can cause such a result. No progress or transport errors
 are inconclusive. This is a short read-only observation, not a stress or
 long-duration production soak test. Reports can be viewed in the same archive.
 
+### Offline fault injection
+
+```bash
+python tools/run_rpc_scenario.py --chaos-offline --store qa-runs.db
+```
+
+Checks the actual smoke runner against six deterministic fixtures: baseline,
+wrong chain, transport failure, injected timeout, malformed block and recovery.
+PASS means classification and dependent-step blocking matched expectations.
+The report is explicitly synthetic; it does not measure a real RPC or validate
+network failover. No endpoint or wallet is accessed.
+
 ## Checks
 
 ```bash

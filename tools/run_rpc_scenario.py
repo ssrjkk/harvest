@@ -21,6 +21,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from core.chaos import run_offline_chaos  # noqa: E402
 from core.run_store import MAX_HISTORY, recent_runs, save_run  # noqa: E402
 from core.scenario import run_rpc_smoke  # noqa: E402
 from core.soak import run_rpc_soak  # noqa: E402
@@ -66,6 +67,7 @@ def main() -> int:
     action = parser.add_mutually_exclusive_group(required=True)
     action.add_argument("--config", type=Path)
     action.add_argument("--history", action="store_true")
+    action.add_argument("--chaos-offline", action="store_true", help="Synthetic faults; no network")
     parser.add_argument("--store", type=Path, help="Separate local QA SQLite archive")
     parser.add_argument("--limit", type=int, default=20, help="History size, 1–100")
     parser.add_argument("--timeout", type=float, default=8.0)
@@ -88,14 +90,20 @@ def main() -> int:
     if not 5 <= args.interval <= 60:
         parser.error("--interval must be in [5, 60] seconds")
     try:
-        config = yaml.safe_load(args.config.read_text(encoding="utf-8"))
-        report = asyncio.run(execute(config, args.timeout, scenario=args.scenario,
-                                     samples=args.samples, interval_s=args.interval))
+        if args.chaos_offline:
+            report = asyncio.run(run_offline_chaos())
+        else:
+            config = yaml.safe_load(args.config.read_text(encoding="utf-8"))
+            report = asyncio.run(execute(config, args.timeout, scenario=args.scenario,
+                                         samples=args.samples, interval_s=args.interval))
     except Exception:
         # Do not echo config paths, RPC URLs, credentials or remote error bodies.
-        report = {"schema_version": 1, "scenario": f"rpc-{args.scenario}-v1", "run_id": str(uuid4()),
+        scenario = "rpc-chaos-offline-v1" if args.chaos_offline else f"rpc-{args.scenario}-v1"
+        report = {"schema_version": 1, "scenario": scenario, "run_id": str(uuid4()),
                   "started_at": datetime.now(UTC).isoformat(), "steps": [],
                   "status": "blocked", "reason": "invalid_config_or_transport"}
+        if args.chaos_offline:
+            report["execution_mode"] = "synthetic"
     print(json.dumps(report, ensure_ascii=False, indent=2))
     if args.store is not None:
         try:

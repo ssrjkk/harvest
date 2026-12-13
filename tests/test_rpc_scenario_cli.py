@@ -148,3 +148,14 @@ def test_soak_uses_same_bounded_http_transport():
     assert result["status"] == "pass"
     assert session.post.call_count == 6
     assert all(call.kwargs["allow_redirects"] is False for call in session.post.call_args_list)
+
+
+def test_offline_chaos_cli_no_network(tmp_path, monkeypatch, capsys):
+    store = tmp_path / "qa.db"
+    monkeypatch.setattr("sys.argv", ["rpc", "--chaos-offline", "--store", str(store)])
+    with patch.object(cli.aiohttp, "ClientSession") as session:
+        assert cli.main() == 0
+        session.assert_not_called()
+    report = json.loads(capsys.readouterr().out)
+    assert report["execution_mode"] == "synthetic"
+    assert cli.recent_runs(store) == [report]

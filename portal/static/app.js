@@ -363,7 +363,7 @@ function renderQaRuns() {
     return `<tr><td><b>${esc(run.scenario || "—")}</b><br><span class="mono">${esc(run.run_id)}</span></td>
       <td><span class="badge ${badges[status] || ""}">${esc(status.toUpperCase())}</span>
         <div class="qa-reason">${esc(run.reason || "")}</div></td>
-      <td class="num">${esc(run.expected_chain_id ?? "—")}</td>
+      <td class="num">${run.execution_mode === "synthetic" ? "Симуляция" : esc(run.expected_chain_id ?? "—")}</td>
       <td>${esc(run.started_at || "—")}<br>${esc(run.duration_ms ?? "—")} ms</td>
       <td><details><summary>Шагов: ${steps.length}</summary><ul>${evidence}</ul></details></td></tr>`;
   }).join("") || '<tr><td colspan="5">Нет прогонов по выбранным фильтрам.</td></tr>';
