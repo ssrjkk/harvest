@@ -135,7 +135,7 @@ class FarmDaemon:
         # Метрики пишет только recorder (каждые 30 с): иначе пул дублировал бы
         # строки в конце каждого цикла с другой семантикой wallets (см. pool).
         self.pool._external_recorder = True
-        if self._metrics_task is None:
+        if self._metrics_task is None or self._metrics_task.done():
             self._metrics_task = asyncio.create_task(self._metrics_recorder_loop())
         # Планировщик инициализируется лениво (при первом обращении или старте),
         # чтобы не загружать задачи, если пользователь не использует расписание.
@@ -843,20 +843,22 @@ class FarmDaemon:
     async def _metrics_recorder_loop(self) -> None:
         """Фоновая запись снимков метрик для временного ряда (дашборд)."""
         logger.info("Metrics recorder started")
-        while not self._stop.is_set():
+        # The recorder belongs to the portal, not to an individual farm run.
+        while True:
             try:
-                if self.pool is not None and self.db is not None:
-                    stats = self.pool.live_stats()
-                    health = self.pool.network.concurrency_factor()
-                    await self.db.record_metrics_snapshot(
-                        actions=int(stats.get("actions", 0)),
-                        errors=int(stats.get("errors", 0)),
-                        processed=int(stats.get("processed", 0)),
-                        cycles=int(stats.get("cycles", 0)),
-                        wallets=await self.wallet_count(),
-                        dyn_workers=float(stats.get("dyn_workers", 0)),
-                        health_factor=float(health),
-                    )
+                async with self._mgmt:
+                    if self.pool is not None and self.db is not None:
+                        stats = self.pool.live_stats()
+                        health = self.pool.network.concurrency_factor()
+                        await self.db.record_metrics_snapshot(
+                            actions=int(stats.get("actions", 0)),
+                            errors=int(stats.get("errors", 0)),
+                            processed=int(stats.get("processed", 0)),
+                            cycles=int(stats.get("cycles", 0)),
+                            wallets=await self.wallet_count(),
+                            dyn_workers=float(stats.get("dyn_workers", 0)),
+                            health_factor=float(health),
+                        )
                 await asyncio.sleep(30)
             except asyncio.CancelledError:
                 break
@@ -880,12 +882,12 @@ class FarmDaemon:
         а запись — одной серией; между батчами бота лок отпускается, так что
         блокировка управления ограничена одним батчем, а не всем флотом.
         """
-        if self.db is None or self.config is None:
-            raise RuntimeError("БД фермы не подключена")
         count = max(1, min(int(count), MAX_WALLETS_PER_REQUEST))
         from core.wallet import WalletManager
 
         async with self._mgmt:
+            if self.db is None or self.config is None:
+                raise RuntimeError("БД фермы не подключена")
             wm = WalletManager(self.config, self.db)
             return await wm.create_wallets(count)
 

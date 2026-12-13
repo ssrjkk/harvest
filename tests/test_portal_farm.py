@@ -717,9 +717,20 @@ class TestMetricsRecorder(FarmProxyTestBase):
             await asyncio.gather(task, return_exceptions=True)
         self.assertTrue(any("Metrics recorder error" in line for line in cm.output))
 
-    async def test_recorder_exits_when_stop_set(self):
+    async def test_recorder_survives_run_stop(self):
         self.daemon._stop.set()
-        await asyncio.wait_for(self.daemon._metrics_recorder_loop(), timeout=2.0)
+        self.daemon.pool = _ProxyPool(_FakeNetwork(), stats={"actions": 9})
+        task = asyncio.create_task(self.daemon._metrics_recorder_loop())
+        try:
+            async def has_row():
+                return bool(await self.daemon.metrics_history(10))
+
+            self.assertTrue(await _wait_for(has_row, timeout=5.0))
+            self.assertFalse(task.done())
+            self.assertEqual((await self.daemon.metrics_history(10))[0]["actions"], 9)
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
 
     async def test_close_cancels_recorder_and_releases_resources(self):
         self.daemon._metrics_task = asyncio.create_task(self.daemon._metrics_recorder_loop())
@@ -834,3 +845,19 @@ class TestAtomicNetworkStart(unittest.IsolatedAsyncioTestCase):
         with self.assertLogs("portal.farm", level="WARNING"):
             await daemon.close()
         self.assertIsNone(daemon._drip_task)
+
+
+    async def test_wallet_creation_rechecks_db_after_management_wait(self):
+        daemon = FarmDaemon("config.yaml", "unused.db")
+        daemon.config = {}
+        daemon.db = mock.AsyncMock()
+        with mock.patch("core.wallet.WalletManager") as manager:
+            async with daemon._mgmt:
+                task = asyncio.create_task(daemon.create_wallets(1))
+                await asyncio.sleep(0)
+                self.assertFalse(task.done())
+                daemon.db = None
+                daemon.config = None
+            with self.assertRaises(RuntimeError):
+                await task
+            manager.assert_not_called()
