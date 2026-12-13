@@ -6,6 +6,7 @@ Google OAuth и валидация Telegram Mini App (WebAppInitData).
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import hmac
@@ -33,6 +34,8 @@ _ID_TOKEN_LEEWAY = 60
 _GOOGLE_JWKS_URL = "https://www.googleapis.com/oauth2/v3/certs"
 _MAX_JWKS_BYTES = 128 * 1024
 _MAX_ID_TOKEN_BYTES = 16 * 1024
+_MAX_JWKS_TTL = 300
+
 
 # Допуск часового скоса для auth_date из будущего (Mini App, п.1 ТЗ этапа 3).
 _TMA_FUTURE_LEEWAY = 60
@@ -136,22 +139,68 @@ def _verify_google_signature(token: str, jwks: object) -> bool:
         return False
 
 
+def _jwks_ttl(headers) -> int:
+    """Conservative HTTP freshness: no explicit lifetime means no cache."""
+    directives = [part.strip().lower() for part in headers.get("Cache-Control", "").split(",")]
+    if any(part.split("=", 1)[0] in {"no-cache", "no-store"} for part in directives):
+        return 0
+    ages = [part.split("=", 1)[1] for part in directives if part.startswith("max-age=")]
+    if len(ages) != 1 or not re.fullmatch(r"[0-9]{1,10}", ages[0]):
+        return 0
+    age = headers.get("Age", "0")
+    if not re.fullmatch(r"[0-9]{1,10}", age):
+        return 0
+    return max(0, min(_MAX_JWKS_TTL, int(ages[0]) - int(age)))
+
+
+class _GoogleKeyCache:
+    def __init__(self) -> None:
+        self.lock = asyncio.Lock()
+        self.keys: dict | None = None
+        self.expires = 0.0
+
+
+# The portal runs on one event loop. Never reuse a lock across loops.
+_google_cache_loop: asyncio.AbstractEventLoop | None = None
+_google_cache: _GoogleKeyCache | None = None
+
+
 async def _google_signature_valid(token: str, timeout_s: float) -> bool:
-    # Fetch only the pinned HTTPS endpoint; never follow a URL from a token.
-    try:
-        timeout = aiohttp.ClientTimeout(total=min(10.0, max(1.0, timeout_s)))
-        async with aiohttp.ClientSession(timeout=timeout) as session:
-            async with session.get(_GOOGLE_JWKS_URL, allow_redirects=False) as resp:
-                if resp.status != 200:
-                    return False
-                body = bytearray()
-                async for chunk in resp.content.iter_chunked(16384):
-                    body.extend(chunk)
-                    if len(body) > _MAX_JWKS_BYTES:
+    global _google_cache_loop, _google_cache
+    loop = asyncio.get_running_loop()
+    if _google_cache_loop is not loop or _google_cache is None:
+        _google_cache_loop = loop
+        _google_cache = _GoogleKeyCache()
+    cache = _google_cache
+    async with cache.lock:
+        if cache.keys is not None and time.monotonic() < cache.expires:
+            # Unknown kid is rejected until freshness expires; untrusted tokens
+            # cannot force repeated fetches during the short cache window.
+            return _verify_google_signature(token, cache.keys)
+        cache.keys = None
+        cache.expires = 0.0
+        # Fetch only the pinned HTTPS endpoint; never use a URL from a token.
+        try:
+            started = time.monotonic()
+            timeout = aiohttp.ClientTimeout(total=min(10.0, max(1.0, timeout_s)))
+            async with aiohttp.ClientSession(timeout=timeout) as session:
+                async with session.get(_GOOGLE_JWKS_URL, allow_redirects=False) as resp:
+                    if resp.status != 200:
                         return False
-        return _verify_google_signature(token, json.loads(body))
-    except Exception:
-        return False
+                    ttl = _jwks_ttl(resp.headers)
+                    body = bytearray()
+                    async for chunk in resp.content.iter_chunked(16384):
+                        body.extend(chunk)
+                        if len(body) > _MAX_JWKS_BYTES:
+                            return False
+            keys = json.loads(body)
+            valid = _verify_google_signature(token, keys)
+            if valid and ttl:
+                cache.keys = keys
+                cache.expires = started + ttl
+            return valid
+        except Exception:
+            return False
 
 
 def sign_token(secret: str, sub: str, name: str = "", ttl: int = _SESSION_TTL) -> str:

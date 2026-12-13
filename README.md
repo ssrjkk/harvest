@@ -99,7 +99,9 @@ service; multi-worker operation would require a shared confirmation store.
 
 Google OAuth validates ID-token claims and its RS256 signature against Google's
 fixed HTTPS JWKS endpoint. Missing keys or an unavailable endpoint deny login;
-no unsigned fallback is used.
+no unsigned fallback is used. Verified key sets may be cached for up to five
+minutes, subject to Google's Cache-Control and Age headers. Expired keys are
+never accepted when refresh fails; unknown key IDs wait for cache expiry.
 
 ## Read-only RPC smoke check
 
