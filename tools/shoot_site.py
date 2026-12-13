@@ -17,6 +17,7 @@
 from __future__ import annotations
 
 import argparse
+from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -175,6 +176,7 @@ def _matrix(browser, args, out: Path) -> int:
                     viewport={"width": width, "height": 900},
                     device_scale_factor=1,
                     reduced_motion="reduce",
+                    service_workers="block",
                 )
                 ctx.add_init_script(
                     f"localStorage.setItem('hv-theme','{theme}');"
@@ -193,8 +195,9 @@ def _matrix(browser, args, out: Path) -> int:
                     errors.clear()
                     fixture_field = pg == "field.html" and urlsplit(args.url).hostname in ("localhost", "127.0.0.1")
                     if fixture_field:
-                        page.route("**/state.json?*",  lambda route: route.fulfill(json={
+                        page.route("**/state.json?*", lambda route: route.fulfill(json={
                             "wallet_count": 40, "wallet_cells": {"n": 40, "cells": "i" * 40}, "running": False,
+                            "updated_at": datetime.now(UTC).isoformat(),
                         }))
                     page.goto(_url(args.url, pg), wait_until=WAIT_UNTIL)
                     page.wait_for_selector(PAGE_READY, timeout=READY_TIMEOUT)
@@ -210,6 +213,23 @@ def _matrix(browser, args, out: Path) -> int:
                                     f"FAIL: {name} field zoom "
                                     f"scroll={field_metrics['scrollW']}/{field_metrics['innerW']}"
                                 )
+                        assert page.locator("#fieldGrid .cell").count() == 40
+                        assert page.locator("#status").inner_text() == ("stopped" if lang == "en" else "стоп")
+                        page.unroute("**/state.json?*")
+                        page.route("**/state.json?*", lambda route: route.fulfill(json={
+                            "wallet_count": 40, "wallet_cells": {"n": 40, "cells": "i" * 40}, "running": True,
+                            "updated_at": "2020-01-01T00:00:00Z",
+                        }))
+                        page.evaluate("window.hv.refreshState()")
+                        assert page.locator("#status").inner_text() == ("stale" if lang == "en" else "устарело")
+                        assert page.locator("#staleAlert").is_visible()
+                        page.unroute("**/state.json?*")
+                        page.route("**/state.json?*", lambda route: route.fulfill(status=404, body="not found"))
+                        page.evaluate("window.hv.refreshState()")
+                        assert page.locator("#status").inner_text() == "DEMO"
+                        assert page.locator("#fieldGrid .cell").count() == 48
+                        assert page.locator("#liveAlert").is_visible()
+                        assert not page.locator("#staleAlert").is_visible()
                         page.unroute("**/state.json?*")
                     if pg == "demo.html":
                         check_parallelism_calculator(page)
