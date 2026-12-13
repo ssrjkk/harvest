@@ -6,7 +6,8 @@
   var $ = function (id) { return document.getElementById(id); };
   var screen = $("screen"), tabs = $("tabs"), gate = $("gate"), toastBox = $("toast");
   var state = null, etag = null, pollTimer = 0, tab = "field", nets = [], presets = null;
-  var histRows = [], dangerRender = 0, exportBusy = false;
+  var histRows = [], dangerRender = 0, exportBusy = false, sessionExpired = false, stateRequest = 0;
+  var closeDialog = null;
   var wiz = { step: 1, net: "vibevibe", wallets: 50, cycles: 5, profile: "normal", faucet: true };
   var GLYPH = { i: "·", w: "■", o: "▣", e: "x", r: "~" };
   var lang = "ru";
@@ -41,8 +42,8 @@
     profNote: { ru: "Профиль (быстрый = --fast: меньше задержек, заметнее)", en: "Profile (fast = --fast: fewer delays, more visible)" },
     withTap: { ru: "С краном", en: "With faucet" },
     withoutTap: { ru: "Без крана", en: "Without faucet" },
-    toField: { ru: "Запустить выбранную сеть", en: "Launch selected network" },
-    toFieldNote: { ru: "Запуск: switch + start на сервере.", en: "Launch: switch + start on the server." },
+    toField: { ru: "Переключить сеть", en: "Switch network" },
+    toFieldNote: { ru: "Текущий прогон остановится. Новый запуск — на экране «Поле».", en: "The current run stops. Start the new run from Field." },
     netsFail: { ru: "Сети не загрузились", en: "Networks failed to load" },
     hintNovice: { ru: "кошельки — ваши адреса · health — живость сети", en: "wallets are your addresses · health is net liveness" },
     tap: { ru: "кран", en: "faucet" },
@@ -111,10 +112,12 @@
   }
 
   async function api(path, opts) {
+    if (sessionExpired) throw new Error("expired");
     opts = opts || {};
     opts.headers = Object.assign({ "Authorization": "tma " + tg.initData }, opts.headers || {});
     var r = await fetch(path, opts);
     if (r.status === 401) { showExpired(); throw new Error("expired"); }
+    if (sessionExpired) throw new Error("expired");
     if (r.status === 304) return { _cached: true };
     var body = await r.json().catch(function () { return {}; });
     if (!r.ok) throw new Error(body.error || ("HTTP " + r.status));
@@ -128,6 +131,12 @@
   function showGate(html) { gate.innerHTML = html; gate.hidden = false; }
   function hideGate() { gate.hidden = true; gate.innerHTML = ""; }
   function showExpired() {
+    sessionExpired = true;
+    state = null;
+    etag = null;
+    dangerRender++;
+    stateRequest++;
+    if (closeDialog) closeDialog(null);
     stopPoll();
     screen.innerHTML = "";
     tabs.hidden = true;
@@ -274,6 +283,8 @@
   }
   /* ---------- встроенный диалог (confirm/prompt без нативных попапов) ---------- */
   function tmaDialog(text, inputDef) {
+    if (closeDialog) closeDialog(null);
+    if (sessionExpired) return Promise.resolve(null);
     return new Promise(function (res) {
       var box = $("dlg"), t = $("dlgT"), wrap = $("dlgIn"),
           v = $("dlgV"), ok = $("dlgOk"), no = $("dlgNo");
@@ -286,12 +297,14 @@
       no.textContent = tr("noBtn");
       function onKey(e) { if (e && e.key === "Escape") close(inputDef ? null : false); }
       function close(val) {
+        closeDialog = null;
         box.hidden = true;
         if (v) v.value = "";
         ok.onclick = null; no.onclick = null;
         try { document.removeEventListener("keydown", onKey); } catch (e) {}
         res(val);
       }
+      closeDialog = close;
       ok.onclick = function () { close(useInput && v ? v.value : true); };
       no.onclick = function () { close(inputDef ? null : false); };
       document.addEventListener("keydown", onKey);
@@ -385,9 +398,11 @@
     }).join("");
   }
   async function renderHistory() {
+    var renderId = dangerRender;
     screen.innerHTML = backRow() + '<div class="tma-card"><div class="skel"></div></div>';
     try {
       var body = await api("/api/miniapp/history?limit=20");
+      if (sessionExpired || tab !== "history" || renderId !== dangerRender) return;
       histRows = body.history || [];
       var rows = histRows.map(function (c) {
         return "<tr><td>#" + esc(c.id) + "</td><td>" + esc(c.actions_ok) + "</td><td>" +
@@ -399,6 +414,7 @@
         '<table><tr><th>#</th><th>OK</th><th>err</th><th>wal</th></tr>' + rows + "</table>" +
         '<div class="tma-row"><button class="tma-btn" data-act="histcsv">CSV</button></div></div>';
     } catch (e) {
+      if (sessionExpired || tab !== "history" || renderId !== dangerRender) return;
       screen.innerHTML = backRow() + '<div class="tma-card"><p>' + esc(tr("netErr")) + "</p>" +
         '<button class="tma-btn" data-go="history">' + esc(tr("retry")) + "</button></div>";
     }
@@ -422,7 +438,13 @@
     var renderId = ++dangerRender;
     screen.innerHTML = backRow() + '<div class="tma-card"><div class="skel"></div></div>';
     var s = Object.assign({}, state || {}, { secret_export: false });
-    try { s = await api("/api/miniapp/state"); state = s; lang = s.lang || lang; } catch (e) {}
+    try {
+      s = await api("/api/miniapp/state");
+    } catch (e) { /* deny export if capability cannot be refreshed */ }
+    if (sessionExpired || tab !== "danger" || renderId !== dangerRender) return;
+    state = s;
+    etag = null;
+    lang = s.lang || lang;
     var sched = "";
     try {
       var sc = await api("/api/miniapp/scheduler");
@@ -442,7 +464,7 @@
         '<button class="tma-btn" data-alert="0.001">0.001</button>' +
         '<button class="tma-btn" data-alert="off">' + esc(tr("offBtn")) + "</button></div></div>";
     } catch (e) { alerts = ""; }
-    if (tab !== "danger" || renderId !== dangerRender) return;
+    if (sessionExpired || tab !== "danger" || renderId !== dangerRender) return;
     var exportCard = s.secret_export === true ? '<div class="tma-card"><p>' + esc(tr("keysNote")) + '</p>' +
       '<div class="tma-row"><button class="tma-btn" data-exp="csv">CSV</button>' +
       '<button class="tma-btn" data-exp="json">JSON</button></div>' +
@@ -456,14 +478,14 @@
     setMain(null);
   }
   async function doExport(fmt) {
-    if (!state || state.secret_export !== true || exportBusy) return;
+    if (sessionExpired || tab !== "danger" || !state || state.secret_export !== true || exportBusy) return;
     exportBusy = true;
     try {
     var confirmed = false;
     try {
       confirmed = await tmaConfirm(tr("keysAsk"));
     } catch (e) { confirmed = false; }
-    if (!confirmed) return;
+    if (!confirmed || sessionExpired || tab !== "danger") return;
     var password = null;
     if (fmt.indexOf("enc-") === 0) {
       try {
@@ -471,6 +493,7 @@
       } catch (e) { password = null; }
       if (!password || password.length < 4) { toast(tr("badPass")); return; }
     }
+    if (sessionExpired || tab !== "danger") return;
     setProgress(true);
     try {
       var tok = await jpost("/api/miniapp/export/token", { format: fmt });
@@ -486,8 +509,10 @@
 
   /* ---------- навигация ---------- */
   function go(name) {
+    if (sessionExpired) return;
     tab = name;
     dangerRender++;
+    setMain(null);
     var btns = tabs.querySelectorAll("button");
     for (var i = 0; i < btns.length; i++) {
       var on = btns[i].getAttribute("data-tab") === name;
@@ -504,20 +529,25 @@
 
   /* ---------- состояние: опрос 5с + ETag ---------- */
   async function loadState(force) {
+    if (sessionExpired) return;
+    var requestId = ++stateRequest;
     try {
       var headers = { "Authorization": "tma " + tg.initData };
       if (!force && etag) headers["If-None-Match"] = etag;
       var r = await fetch("/api/miniapp/state", { headers: headers });
       if (r.status === 401) { showExpired(); return; }
+      if (sessionExpired || requestId !== stateRequest) return;
       if (r.status === 304) return;
       if (!r.ok) throw new Error("HTTP " + r.status);
       var t = r.headers.get("ETag");
-      if (t) etag = t;
-      state = await r.json();
+      var next = await r.json();
+      if (sessionExpired || requestId !== stateRequest) return;
+      etag = t;
+      state = next;
       lang = state.lang || lang;
       if (tab === "field") renderField(state);
     } catch (e) {
-      if (tab === "field") {
+      if (!sessionExpired && requestId === stateRequest && tab === "field") {
         screen.innerHTML = '<div class="tma-card"><p>' + esc(tr("netErr")) + "</p>" +
           '<button class="tma-btn" data-act="refresh">' + esc(tr("retry")) + "</button></div>";
       }
@@ -564,6 +594,7 @@
       if (tip) toast(tip.getAttribute("data-tip"));
       return;
     }
+    if (sessionExpired) return;
     haptic("tap");
     if (el.getAttribute("data-tab")) { go(el.getAttribute("data-tab")); return; }
     if (el.getAttribute("data-go")) { go(el.getAttribute("data-go")); return; }
@@ -575,7 +606,7 @@
           await jpost("/api/miniapp/network/switch", { slug: wiz.net });
           haptic("ok");
           toast(tr("netSwitched") + ": " + wiz.net);
-          await loadState(true);
+          go("field");
         } catch (e) { haptic("err"); toast(String(e.message || e)); }
         setProgress(false);
       })();

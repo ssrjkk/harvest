@@ -12,6 +12,10 @@ on:
       - "docs/**"
       - "tools/shoot_site.py"
       - "tools/verify_site.py"
+      - "tools/check_portal_browser.py"
+      - "portal/static/**"
+      - "portal/miniapp.py"
+      - "portal/api.py"
       # verify_site сверяет botforge/harvest-botforge.zip с исходниками: без этой
       # строки bump зависимостей (dependabot) меняет requirements, а гейт не запускается.
       - "botforge/**"
@@ -22,6 +26,10 @@ on:
       - "docs/**"
       - "tools/shoot_site.py"
       - "tools/verify_site.py"
+      - "tools/check_portal_browser.py"
+      - "portal/static/**"
+      - "portal/miniapp.py"
+      - "portal/api.py"
       - "botforge/**"
       - "tools/build_botforge_zip.py"
       - ".github/workflows/site.yml"
@@ -64,6 +72,9 @@ jobs:
 
       - name: Browser matrix (375/768/1440 × themes × langs)
         run: python tools/shoot_site.py --matrix --url http://127.0.0.1:8765/ --out /tmp/shots
+
+      - name: Portal and Mini App browser regressions (offline fixtures)
+        run: python tools/check_portal_browser.py
 
       - name: Upload matrix screenshots
         if: always()

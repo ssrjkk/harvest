@@ -1,0 +1,139 @@
+"""Offline Chromium checks for the actual Portal and Telegram Mini App clients.
+
+All HTTP responses are fixtures; no Telegram calls, exports or live transactions.
+Run with the same Playwright installation as tools/shoot_site.py.
+"""
+
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from playwright.sync_api import expect, sync_playwright
+
+STATIC = Path(__file__).resolve().parents[1] / "portal" / "static"
+BASE = "http://harvest.test"
+
+
+def fixture(context, flags, writes):
+    def route_request(route):
+        request = route.request
+        url = urlsplit(request.url)
+        path = url.path
+        if url.hostname == "telegram.org":
+            route.fulfill(body="", content_type="application/javascript")
+        elif url.hostname != "harvest.test":
+            route.abort()
+        elif path in ("/", "/app/"):
+            name = "index.html" if path == "/" else "miniapp/app.html"
+            route.fulfill(path=STATIC / name, content_type="text/html")
+        elif path.startswith("/static/"):
+            file = STATIC / path.removeprefix("/static/")
+            if file.is_file():
+                route.fulfill(path=file)
+            else:
+                route.fulfill(status=404, body="")
+        elif path.startswith("/api/"):
+            if request.method == "POST":
+                writes.append(path)
+            if path == "/api/me":
+                route.fulfill(json={"name": "Fixture", "authed": True, "secret_export": flags["allowed"]})
+            elif path == "/api/miniapp/state":
+                if flags.get("expired"):
+                    route.fulfill(status=401, json={"error": "unauthorized"})
+                else:
+                    route.fulfill(json={
+                        "cells": "iwoer", "cells_total": 5, "wallet_count": 5,
+                        "lang": "ru", "mode": "novice", "secret_export": flags["allowed"],
+                        "running": False,
+                    })
+            elif "/export" in path:
+                route.fulfill(status=403, json={"error": "disabled"})
+            elif path == "/api/ws/token":
+                route.fulfill(status=503, json={"error": "fixture"})
+            else:
+                route.fulfill(json={})
+        else:
+            route.fulfill(status=404, body="")
+
+    context.route("**/*", route_request)
+    context.add_init_script("window.WebSocket = class { constructor() { throw Error('fixture'); } };")
+    context.add_init_script("""
+        window.Telegram = { WebApp: {
+            initData: 'offline-fixture', colorScheme: 'dark',
+            ready() {}, expand() {}, onEvent() {}
+        } };
+    """)
+
+
+def check_portal(browser):
+    context = browser.new_context(viewport={"width": 1440, "height": 900}, service_workers="block")
+    flags, writes = {"allowed": False}, []
+    fixture(context, flags, writes)
+    page = context.new_page()
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.goto(BASE)
+    page.locator('[data-nav="wallets"]').click()
+    expect(page.locator("#exportHint")).to_contain_text("недоступен")
+    expect(page.locator("#btnExportCsv")).to_be_disabled()
+    flags["allowed"] = True
+    page.reload()
+    page.locator('[data-nav="wallets"]').click()
+    expect(page.locator("#btnExportCsv")).to_be_enabled()
+    page.locator("#btnExportCsv").click()
+    expect(page.locator("#uiModal")).to_be_visible()
+    page.locator("#uiModalCancel").click()
+    expect(page.locator("#btnExportCsv")).to_be_enabled()
+    assert "/api/wallets/export" not in writes
+    page.locator("#btnExportCsv").click()
+    page.locator("#uiModalOk").click()
+    expect(page.locator("#exportHint")).to_contain_text("недоступен")
+    expect(page.locator("#btnExportCsv")).to_be_disabled()
+    assert writes.count("/api/wallets/export") == 1
+    assert not errors, errors
+    context.close()
+
+
+def check_miniapp(browser):
+    context = browser.new_context(viewport={"width": 375, "height": 812}, service_workers="block")
+    flags, writes = {"allowed": False}, []
+    fixture(context, flags, writes)
+    page = context.new_page()
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.goto(BASE + "/app/")
+    expect(page.locator(".tma-grid")).to_be_visible()
+    page.locator('[data-tab="danger"]').click()
+    expect(page.locator("#screen")).to_contain_text("Экспорт отключён")
+    expect(page.locator("[data-exp]")).to_have_count(0)
+    flags["allowed"] = True
+    page.locator('[data-tab="field"]').click()
+    page.locator('[data-tab="danger"]').click()
+    expect(page.locator('[data-exp="enc-csv"]')).to_be_visible()
+    page.locator('[data-exp="enc-csv"]').click()
+    expect(page.locator("#dlg")).to_be_visible()
+    page.locator("#dlgOk").click()
+    expect(page.locator("#dlgV")).to_have_attribute("type", "password")
+    page.locator("#dlgV").fill("fixture-only")
+    page.locator("#dlgNo").click()
+    expect(page.locator("#dlgV")).to_have_value("")
+    assert not any("/export/" in path for path in writes)
+    flags["expired"] = True
+    page.locator('[data-tab="field"]').click()
+    expect(page.locator("#gate")).to_contain_text("Сессия устарела")
+    expect(page.locator("#screen")).to_be_empty()
+    expect(page.locator("#tabs")).to_be_hidden()
+    assert not errors, errors
+    context.close()
+
+
+def main():
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        check_portal(browser)
+        check_miniapp(browser)
+        browser.close()
+    print("ok: Portal/Mini App offline browser export checks")
+
+
+if __name__ == "__main__":
+    main()
