@@ -412,6 +412,8 @@ class TestBotDispatchExport(unittest.IsolatedAsyncioTestCase):
         try:
             cfg = PortalConfig()
             cfg.telegram_allow_ids = [123]
+            cfg.telegram_owner_id = 123
+            cfg.allow_telegram_secret_export = True
             return cfg
         finally:
             for k, v in prev.items():
@@ -429,6 +431,16 @@ class TestBotDispatchExport(unittest.IsolatedAsyncioTestCase):
         daemon = mock.Mock()
         daemon.export_wallets = mock.AsyncMock(return_value=("a,b\n1,2\n", "wallets.csv"))
         return build_dispatcher(cfg, daemon), daemon
+
+    async def test_secret_export_disabled_by_default_and_open_access(self):
+        cfg = self._cfg()
+        cfg.allow_telegram_secret_export = False
+        self.assertFalse(cfg.telegram_secret_export_allowed(123))
+        cfg.allow_telegram_secret_export = True
+        self.assertTrue(cfg.telegram_secret_export_allowed(123))
+        self.assertFalse(cfg.telegram_secret_export_allowed(124))
+        cfg.open_access = True
+        self.assertFalse(cfg.telegram_secret_export_allowed(123))
 
     async def test_export_command_sends_file(self):
         dp, daemon = self._dispatch()

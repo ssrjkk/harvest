@@ -119,11 +119,13 @@ class _Daemon:
 def _mcfg(**env):
     prev = {k: os.environ.get(k) for k in
             ("PORTAL_SECRET", "FARMER_MASTER_KEY", "TELEGRAM_BOT_TOKEN",
-             "TELEGRAM_ALLOW_IDS", "PORTAL_MINIAPP_PUBLIC")}
+             "TELEGRAM_ALLOW_IDS", "TELEGRAM_OWNER_ID", "PORTAL_ALLOW_TELEGRAM_SECRET_EXPORT", "PORTAL_MINIAPP_PUBLIC")}
     os.environ["PORTAL_SECRET"] = "s" * 32
     os.environ["FARMER_MASTER_KEY"] = "k" * 64
     os.environ["TELEGRAM_BOT_TOKEN"] = TOKEN
     os.environ["TELEGRAM_ALLOW_IDS"] = "123"
+    os.environ["TELEGRAM_OWNER_ID"] = "123"
+    os.environ["PORTAL_ALLOW_TELEGRAM_SECRET_EXPORT"] = "1"
     for k, v in env.items():
         if v is None:
             os.environ.pop(k, None)
@@ -164,6 +166,17 @@ class MiniBase(unittest.IsolatedAsyncioTestCase):
 
     def _h(self, init_data):
         return {"Authorization": f"tma {init_data}"}
+
+
+class TestSecretExportAccess(MiniBase):
+    async def test_export_disabled_and_non_owner(self):
+        for env in ({"PORTAL_ALLOW_TELEGRAM_SECRET_EXPORT": "0"}, {"TELEGRAM_OWNER_ID": "999"}):
+            client = await self._client(**env)
+            for route in ("token", "request"):
+                response = await client.post(
+                    f"/api/miniapp/export/{route}", json={"format": "csv"}, headers=self._h(_init())
+                )
+                self.assertEqual(response.status, 403)
 
 
 class TestUniform401(MiniBase):

@@ -201,6 +201,8 @@ class HomeDaemon:
 def _cfg():
     cfg = PortalConfig()
     cfg.telegram_allow_ids = [123]
+    cfg.telegram_owner_id = 123
+    cfg.allow_telegram_secret_export = True
     return cfg
 
 
@@ -515,6 +517,19 @@ class TestKeysEncExport(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("private_key", text)
         self.assertNotIn("aa" * 18, text)
         self.assertIn("…", text)  # сокращённый адрес
+
+    async def test_non_owner_and_group_cannot_reveal_keys(self):
+        cfg = _cfg()
+        cfg.telegram_allow_ids = [123, 124]
+        daemon = HomeDaemon()
+        daemon.all_wallets = mock.AsyncMock(return_value=[])
+        dp = build_dispatcher(cfg, daemon)
+        cb = dp.callback_query.handlers[0].callback
+        await cb(_C(uid=124, data="v1:wallets:keysyes:1"), _State())
+        group = _C(data="v1:wallets:keysyes:1")
+        group.message.chat.id = -100123
+        await cb(group, _State())
+        daemon.all_wallets.assert_not_awaited()
 
     async def test_keys_confirm_flow(self):
         old, bt._EXPORT_AUTODELETE_S = bt._EXPORT_AUTODELETE_S, 0

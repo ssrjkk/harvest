@@ -408,6 +408,8 @@ def register_miniapp(app: web.Application, *, cfg_key, daemon_key) -> None:
         if ctx is None:
             return _deny()
         cfg, _daemon, tg_id, _f = ctx
+        if not cfg.telegram_secret_export_allowed(tg_id):
+            return web.json_response({"error": "secret export disabled or owner required"}, status=403)
         try:
             body = await request.json()
         except Exception:  # noqa: BLE001
@@ -426,6 +428,8 @@ def register_miniapp(app: web.Application, *, cfg_key, daemon_key) -> None:
         if ctx is None:
             return _deny()
         cfg, daemon, tg_id, _f = ctx
+        if not cfg.telegram_secret_export_allowed(tg_id):
+            return web.json_response({"error": "secret export disabled or owner required"}, status=403)
         try:
             body = await request.json()
         except Exception:  # noqa: BLE001

@@ -165,6 +165,7 @@ class PortalConfig:
         self.password_login: bool = _env_flag("PORTAL_PASSWORD_LOGIN", default=True)
         self.allow_insecure_password: bool = _env_flag("PORTAL_ALLOW_PASSWORD_HTTP", default=False)
         self.allow_secret_export: bool = _env_flag("PORTAL_ALLOW_SECRET_EXPORT", default=False)
+        self.allow_telegram_secret_export: bool = _env_flag("PORTAL_ALLOW_TELEGRAM_SECRET_EXPORT", default=False)
 
         _sec = os.environ.get("PORTAL_COOKIE_SECURE", "").strip().lower()
         self.cookie_secure: bool = _sec in {"1", "true", "yes"} if _sec else self.public_base_url.startswith("https://")
@@ -214,6 +215,11 @@ class PortalConfig:
         if self.open_access:
             return True
         return False
+
+    def telegram_secret_export_allowed(self, tg_id: int | None) -> bool:
+        """Secret access requires explicit opt-in and an allowlisted owner."""
+        return (self.allow_telegram_secret_export and not self.open_access
+                and self.is_owner(tg_id) and tg_id in self.telegram_allow_ids)
 
     def is_owner(self, tg_id: int | None) -> bool:
         """Владелец ли: только ему доступна панель /admin (silent-deny остальным)."""

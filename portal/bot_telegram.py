@@ -1351,6 +1351,15 @@ async def _handle_v1(call: CallbackQuery, state: FSMContext | None, cfg: PortalC
         await _stale_home(call, daemon)
         return True
     screen, action, arg = parsed
+    sensitive = (screen == "wallets" and action in {"keysask", "keysyes"}) or (
+        screen in {"exp", "enc"} and action != "cancel")
+    if sensitive and not cfg.telegram_secret_export_allowed(uid):
+        await call.message.answer("⛔ Secret export is disabled or restricted to the owner.")
+        return True
+    if (screen == "wallets" and action in {"keysask", "keysyes"} or screen == "enc" and action == "ask"):
+        if getattr(getattr(call.message, "chat", None), "id", None) != uid:
+            await call.message.answer("⛔ Use the private chat with the bot.")
+            return True
     db_path = _daemon_db_path(daemon)
     mode, lang = await _mode_lang(daemon, uid)
 
@@ -1463,10 +1472,10 @@ async def _handle_v1(call: CallbackQuery, state: FSMContext | None, cfg: PortalC
             nav.append(InlineKeyboardButton(text="▶", callback_data=f"v1:wallets:page:{page+1}"))
         if nav:
             rows.append(nav)
-        if wallets:
+        if wallets and cfg.telegram_secret_export_allowed(uid):
             rows.append([InlineKeyboardButton(text=_R.tr("btn_keys", lang),
                                               callback_data=f"v1:wallets:keysask:{page}")])
-        else:
+        elif not wallets:
             rows.append([InlineKeyboardButton(text="[+ СОЗДАТЬ]", callback_data="wallets:create")])
         rows.append([InlineKeyboardButton(text=_R.tr("btn_back", lang),
                                           callback_data="v1:home:show"),
@@ -1940,6 +1949,13 @@ def build_dispatcher(cfg: PortalConfig, daemon: FarmDaemon, monitor: LiveMonitor
                     await state.clear()
                     await message.answer("[ОТМЕНА] Мастер закрыт.")
                     return
+                if await state.get_state() == EncWiz.password.state:
+                    uid = message.from_user.id if message.from_user else None
+                    if (not cfg.telegram_secret_export_allowed(uid)
+                            or getattr(getattr(message, "chat", None), "id", None) != uid):
+                        await state.clear()
+                        await message.answer("⛔ Secret export requires the owner in a private chat.")
+                        return
                 if await _enc_handle_text(message, state, daemon):
                     return
                 if await _master_handle_text(message, state):
@@ -2002,6 +2018,9 @@ def build_dispatcher(cfg: PortalConfig, daemon: FarmDaemon, monitor: LiveMonitor
         elif text.startswith("/monitor"):
             _toggle_monitor(message.bot, message.from_user.id, daemon, monitor, message.answer)
         elif text.startswith("/export"):
+            if not cfg.telegram_secret_export_allowed(message.from_user.id if message.from_user else None):
+                await message.answer("⛔ Secret export is disabled or restricted to the owner.")
+                return
             ok, wait = _flood_ok(message.from_user.id if message.from_user else None, "export")
             if not ok:
                 await message.answer(f"[жди {wait}с] Тяжёлая операция — антифлуд.")
@@ -2220,6 +2239,9 @@ def build_dispatcher(cfg: PortalConfig, daemon: FarmDaemon, monitor: LiveMonitor
             pass
 
         try:
+            if data.startswith("export:") and not cfg.telegram_secret_export_allowed(call.from_user.id if call.from_user else None):
+                await call.message.answer("⛔ Secret export is disabled or restricted to the owner.")
+                return
             if await _handle_v1(call, state, cfg, daemon):
                 return
             if data == "cmd:run":

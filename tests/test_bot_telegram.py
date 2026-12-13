@@ -190,6 +190,8 @@ class _NetDaemon:
 def _cfg():
     cfg = PortalConfig()
     cfg.telegram_allow_ids = [123]
+    cfg.telegram_owner_id = 123
+    cfg.allow_telegram_secret_export = True
     return cfg
 
 
