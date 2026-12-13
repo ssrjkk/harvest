@@ -104,6 +104,17 @@ def _restrict(path: Path) -> None:
         pass
 
 
+def check_database_key(key: bytes, db_path: str | None) -> bytes:
+    """Validate the supplied key against an existing SQLite encrypted record."""
+    sample = _sample_encrypted_seed(db_path) if db_path else None
+    if sample:
+        try:
+            decrypt_seed(key, sample)
+        except Exception:
+            raise MasterKeyError("Existing encrypted database cannot be opened with this key") from None
+    return key
+
+
 def resolve_master_key(config: dict, ignore_env: bool = False, db_path: str | None = None) -> bytes:
     """Возвращает 32-байтовый master-ключ. Raises MasterKeyError при любом сбое.
 
@@ -136,8 +147,9 @@ def resolve_master_key(config: dict, ignore_env: bool = False, db_path: str | No
             "процессам пользователя и могут утечь в логи/дампы/CI. Для production "
             "предпочтите файл database.master_key (0600) или KMS/keyring."
         )
-        return key
+        return check_database_key(key, db_path)
 
+    sample = _sample_encrypted_seed(db_path) if db_path else None
     existing: list[tuple[Path, bytes]] = []
     for p in _key_files(config, db_path):
         if not p.exists():
@@ -152,7 +164,6 @@ def resolve_master_key(config: dict, ignore_env: bool = False, db_path: str | No
 
     if existing:
         _require_crypto()
-        sample = _sample_encrypted_seed(db_path) if db_path else None
         if sample:
             for p, data in existing:
                 try:
@@ -161,13 +172,13 @@ def resolve_master_key(config: dict, ignore_env: bool = False, db_path: str | No
                     continue
                 _restrict(p)
                 return data
-            logger.warning(
-                f"Ни один master-ключ ({', '.join(str(p) for p, _ in existing)}) не расшифровал "
-                f"seed из {db_path} — берём первый. Кошельки этой БД могут оказаться нечитаемыми."
-            )
+            raise MasterKeyError("No available key decrypts the existing database")
         p, data = existing[0]
         _restrict(p)
         return data
+
+    if sample:
+        raise MasterKeyError("Encryption key missing for existing encrypted database; restore the original key")
 
     # Ключа нет — создаём, но только если сможем им шифровать
     _require_crypto()

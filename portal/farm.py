@@ -20,7 +20,7 @@ import time
 from collections.abc import Awaitable, Callable
 
 from core.config import load_config
-from core.crypto import resolve_master_key
+from core.crypto import check_database_key, resolve_master_key
 from core.database import Database
 from core.pool import FarmerPool
 from core.scheduler import Scheduler
@@ -36,7 +36,7 @@ MAX_WALLETS_PER_REQUEST = 50
 MAX_BALANCES_PER_REQUEST = 50
 
 
-def _db_master_key(override: str | None, config: dict) -> bytes:
+def _db_master_key(override: str | None, config: dict, db_path: str | None = None) -> bytes:
     """Ключ шифрования БД для демона фермы.
 
     override_master_key — это cfg.master_key портала: может быть и настоящим
@@ -53,13 +53,13 @@ def _db_master_key(override: str | None, config: dict) -> bytes:
         except ValueError:
             key = b""
         if len(key) == 32:
-            return key
+            return check_database_key(key, db_path)
         logger.warning(
             "master_key в PORTAL не является ключом БД (нужно 64 hex): он используется "
             "только как пароль веб-входа, ключ БД берётся из database.master_key"
         )
-        return resolve_master_key(config, ignore_env=True)
-    return resolve_master_key(config)
+        return resolve_master_key(config, ignore_env=True, db_path=db_path)
+    return resolve_master_key(config, db_path=db_path)
 
 
 class FarmDaemon:
@@ -127,7 +127,7 @@ class FarmDaemon:
         self.config = load_config(self.farm_config)
         if self.config is None:
             raise RuntimeError(f"Конфиг фармера не найден: {self.farm_config}")
-        key = _db_master_key(self.override_master_key, self.config)
+        key = _db_master_key(self.override_master_key, self.config, self.db_path)
         if self.db is None:
             self.db = Database(self.db_path, master_key=key)
             await self.db.init()

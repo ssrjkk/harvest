@@ -60,6 +60,8 @@ variables. Never commit wallet keys or bot tokens.
 
 For existing installations, back up the database and preserve the exact current
 encryption key; do **not** generate a replacement key for an encrypted database.
+If an existing SQLite encrypted record is readable but none of the available keys
+can decrypt it, startup refuses to select or generate a replacement key.
 Set `HARVEST_DB_MASTER_KEY` to that 64-hex key, or keep the existing key file.
 Generate a verifier locally using a separate strong passphrase:
 

@@ -234,8 +234,8 @@ class TestMasterKey(unittest.TestCase, HasKeyConfigMixin):
                 os.chdir(prev)
             self.assertEqual(got, good)
 
-    def test_no_working_key_falls_back_to_first_with_warning(self):
-        """Ни один ключ не подошёл — берём первый, но предупреждаем."""
+    def test_no_working_key_refuses_to_open_database(self):
+        """Do not silently select an invalid key for an encrypted database."""
         with tempfile.TemporaryDirectory() as d:
             dbdir = Path(d) / "data"
             dbdir.mkdir()
@@ -254,10 +254,16 @@ class TestMasterKey(unittest.TestCase, HasKeyConfigMixin):
             first = bytes.fromhex("44" * 32)
             (dbdir / "master.key").write_bytes(first)
             cfg = {"database": {"master_key": str(dbdir / "master.key"), "path": str(db)}}
-            with self.assertLogs("core.crypto", level="WARNING") as cm:
-                got = resolve_master_key(cfg, ignore_env=True, db_path=str(db))
-            self.assertEqual(got, first)
-            self.assertTrue(any("не расшифровал seed" in m for m in cm.output))
+            with self.assertRaisesRegex(MasterKeyError, "No available key"):
+                resolve_master_key(cfg, ignore_env=True, db_path=str(db))
+            self.assertEqual((dbdir / "master.key").read_bytes(), first)
+            (dbdir / "master.key").unlink()
+            with self.assertRaisesRegex(MasterKeyError, "Encryption key missing"):
+                resolve_master_key(cfg, ignore_env=True, db_path=str(db))
+            self.assertFalse((dbdir / "master.key").exists())
+            with mock.patch.dict(os.environ, {"HARVEST_DB_MASTER_KEY": "ab" * 32}):
+                with self.assertRaisesRegex(MasterKeyError, "cannot be opened"):
+                    resolve_master_key(cfg, db_path=str(db))
 
     def test_sample_seed_ignores_bad_db(self):
         """Кривая БД не должна ломать выбор ключа."""
