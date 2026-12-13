@@ -349,6 +349,9 @@ class MiniappCov(unittest.IsolatedAsyncioTestCase):
         # чужой action
         ok = _m.consume_confirm(secret, tok, 123, "other")
         self.assertFalse(ok)
+        with mock.patch.object(_m.auth.secrets, "token_hex", return_value=""):
+            malformed = _m.issue_confirm(secret, 123, "act")
+        self.assertFalse(_m.consume_confirm(secret, malformed, 123, "act"))
         # Capacity exhaustion must not re-enable a previously consumed token.
         try:
             self.assertTrue(_m.consume_confirm(secret, tok, 123, "act"))

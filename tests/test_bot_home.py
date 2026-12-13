@@ -531,6 +531,29 @@ class TestKeysEncExport(unittest.IsolatedAsyncioTestCase):
         await cb(group, _State())
         daemon.all_wallets.assert_not_awaited()
 
+    async def test_disabled_export_denies_legacy_paths_and_stale_wizard(self):
+        cfg = _cfg()
+        cfg.allow_telegram_secret_export = False
+        daemon = HomeDaemon()
+        daemon.export_wallets = mock.AsyncMock()
+        dp = build_dispatcher(cfg, daemon)
+        cb = dp.callback_query.handlers[0].callback
+        msg = _M(text="/export")
+        await dp.message.handlers[1].callback(msg, _State())
+        self.assertIn("disabled", msg.answers[0][0][0])
+        for data in ("export:csv", "export:yes:csv", "v1:exp:yes:csv"):
+            call = _C(data=data)
+            await cb(call, _State())
+            self.assertIn("disabled", call.message.answers[0][0][0])
+        state = _State()
+        await state.set_state(bt.EncWiz.password)
+        msg = _M(text="not-a-real-secret")
+        await dp.message.handlers[1].callback(msg, state)
+        self.assertIsNone(await state.get_state())
+        self.assertIn("private chat", msg.answers[0][0][0])
+        daemon.export_wallets.assert_not_awaited()
+        msg.bot.send_document.assert_not_awaited()
+
     async def test_keys_confirm_flow(self):
         old, bt._EXPORT_AUTODELETE_S = bt._EXPORT_AUTODELETE_S, 0
         try:
