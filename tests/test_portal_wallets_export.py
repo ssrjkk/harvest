@@ -107,6 +107,10 @@ class PortalExportTestBase(unittest.TestCase):
         api._revoked = None
 
     def tearDown(self) -> None:
+        api._login_fails.clear()
+        api._global_login_fails.clear()
+        api._choke_buckets.clear()
+        api._global_choke.clear()
         self._td.cleanup()
         api._revoked = None
 

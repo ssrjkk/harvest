@@ -12,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from aiohttp.test_utils import TestClient, TestServer
 
+from portal import api
 from portal.api import create_app
 from portal.config import PortalConfig
 from portal.farm import FarmDaemon
@@ -121,6 +122,13 @@ class TestFarmCreateWallets(unittest.IsolatedAsyncioTestCase):
 
 
 class TestApiWalletsCreate(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        for name, value in (("_login_fails", {}), ("_global_login_fails", []),
+                            ("_choke_buckets", {}), ("_global_choke", {})):
+            patcher = mock.patch.object(api, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
     async def _client(self, daemon=None):
         app = create_app(_make_cfg(), cast(FarmDaemon, daemon or _StubDaemon()))
         client = TestClient(TestServer(app))
@@ -136,7 +144,8 @@ class TestApiWalletsCreate(unittest.IsolatedAsyncioTestCase):
     async def test_ok(self):
         client = await self._client()
         async with client:
-            await client.post("/api/login/password", json={"password": "k" * 64})
+            login = await client.post("/api/login/password", json={"password": "k" * 64})
+            self.assertEqual(login.status, 200)
             resp = await client.post("/api/wallets", json={"count": 2})
             self.assertEqual(resp.status, 200)
             body = await resp.json()
@@ -146,7 +155,8 @@ class TestApiWalletsCreate(unittest.IsolatedAsyncioTestCase):
     async def test_bad_counts(self):
         client = await self._client()
         async with client:
-            await client.post("/api/login/password", json={"password": "k" * 64})
+            login = await client.post("/api/login/password", json={"password": "k" * 64})
+            self.assertEqual(login.status, 200)
             for payload, status in (({"count": 0}, 400), ({"count": 51}, 400), ({"count": "x"}, 400), ({}, 200)):
                 resp = await client.post("/api/wallets", json=payload)
                 self.assertEqual(resp.status, status, payload)
@@ -154,14 +164,16 @@ class TestApiWalletsCreate(unittest.IsolatedAsyncioTestCase):
     async def test_no_json(self):
         client = await self._client()
         async with client:
-            await client.post("/api/login/password", json={"password": "k" * 64})
+            login = await client.post("/api/login/password", json={"password": "k" * 64})
+            self.assertEqual(login.status, 200)
             resp = await client.post("/api/wallets", data=b"{broken", headers={"Content-Type": "application/json"})
             self.assertEqual(resp.status, 400)
 
     async def test_no_db_503(self):
         client = await self._client(_NoDbDaemon())
         async with client:
-            await client.post("/api/login/password", json={"password": "k" * 64})
+            login = await client.post("/api/login/password", json={"password": "k" * 64})
+            self.assertEqual(login.status, 200)
             resp = await client.post("/api/wallets", json={"count": 2})
             self.assertEqual(resp.status, 503)
 
