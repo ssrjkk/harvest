@@ -40,6 +40,10 @@
 
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
+/* Author display rules must never override HTML's hidden state. */
+[hidden]:not([hidden="until-found"]) { display: none !important; }
+button:disabled { cursor: not-allowed; opacity: .65; }
+
 html {
   scrollbar-width: thin;
   scrollbar-color: var(--bg-4) transparent;

@@ -45,6 +45,18 @@ def fixture(context, flags, writes):
                         "lang": "ru", "mode": "novice", "secret_export": flags["allowed"],
                         "running": False,
                     })
+            elif path == "/api/miniapp/networks":
+                if flags.get("nets_fail"):
+                    route.fulfill(status=503, json={"error": "fixture unavailable"})
+                else:
+                    route.fulfill(json={
+                        "networks": [{"slug": "arc", "name": "Arc"}, {"slug": "robinhood", "name": "Robinhood"}],
+                        "presets": {"wallets": [10, 50, 200], "cycles": [0, 2, 5],
+                                    "profiles": ["quiet", "normal", "fast"]},
+                    })
+            elif path == "/api/miniapp/command":
+                payload = request.post_data_json
+                route.fulfill(json={"cmd": f"fixture {payload['net']} {payload['wallets']} {payload['cycles']}"})
             elif "/export" in path:
                 route.fulfill(status=403, json={"error": "disabled"})
             elif path == "/api/ws/token":
@@ -81,6 +93,7 @@ def check_portal(browser):
     expect(page.locator("#btnExportCsv")).to_be_enabled()
     page.locator("#btnExportCsv").click()
     expect(page.locator("#uiModal")).to_be_visible()
+    expect(page.locator("#uiModalField")).to_be_hidden()
     page.locator("#uiModalCancel").click()
     expect(page.locator("#btnExportCsv")).to_be_enabled()
     assert "/api/wallets/export" not in writes
@@ -102,6 +115,22 @@ def check_miniapp(browser):
     page.on("pageerror", lambda error: errors.append(str(error)))
     page.goto(BASE + "/app/")
     expect(page.locator(".tma-grid")).to_be_visible()
+    expect(page.locator("#gate")).to_be_hidden()
+    expect(page.locator("#toast")).to_be_hidden()
+    page.locator('[data-tab="nets"]').click()
+    expect(page.locator('[data-net="arc"]')).to_be_visible()
+    page.locator('[data-net="arc"]').click()
+    expect(page.locator('[data-net="arc"]')).to_have_attribute("aria-pressed", "true")
+    page.locator('[data-act="next-step"]').click()
+    page.locator('[data-w="200"]').click()
+    page.locator('[data-c="0"]').click()
+    expect(page.locator('[data-c="0"]')).to_have_attribute("aria-pressed", "true")
+    page.locator('[data-act="next-step"]').click()
+    page.locator('[data-p="quiet"]').click()
+    page.locator('[data-f="0"]').click()
+    expect(page.locator('[data-f="0"]')).to_have_attribute("aria-pressed", "true")
+    page.locator('[data-act="build-cmd"]').click()
+    expect(page.locator("#cmdPre")).to_have_text("fixture arc 200 0")
     page.locator('[data-tab="danger"]').click()
     expect(page.locator("#screen")).to_contain_text("Экспорт отключён")
     expect(page.locator("[data-exp]")).to_have_count(0)
@@ -111,6 +140,7 @@ def check_miniapp(browser):
     expect(page.locator('[data-exp="enc-csv"]')).to_be_visible()
     page.locator('[data-exp="enc-csv"]').click()
     expect(page.locator("#dlg")).to_be_visible()
+    expect(page.locator("#dlgIn")).to_be_hidden()
     page.locator("#dlgOk").click()
     expect(page.locator("#dlgV")).to_have_attribute("type", "password")
     page.locator("#dlgV").fill("fixture-only")

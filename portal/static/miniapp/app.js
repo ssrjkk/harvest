@@ -7,7 +7,7 @@
   var screen = $("screen"), tabs = $("tabs"), gate = $("gate"), toastBox = $("toast");
   var state = null, etag = null, pollTimer = 0, tab = "field", nets = [], presets = null;
   var histRows = [], dangerRender = 0, exportBusy = false, sessionExpired = false, stateRequest = 0;
-  var closeDialog = null;
+  var closeDialog = null, netsLoading = false, commandBusy = false;
   var wiz = { step: 1, net: "vibevibe", wallets: 50, cycles: 5, profile: "normal", faucet: true };
   var GLYPH = { i: "·", w: "■", o: "▣", e: "x", r: "~" };
   var lang = "ru";
@@ -44,6 +44,10 @@
     withoutTap: { ru: "Без крана", en: "Without faucet" },
     toField: { ru: "Переключить сеть", en: "Switch network" },
     toFieldNote: { ru: "Текущий прогон остановится. Новый запуск — на экране «Поле».", en: "The current run stops. Start the new run from Field." },
+    selectedNet: { ru: "Выбрана сеть", en: "Selected network" },
+    backStep: { ru: "Назад", en: "Back" },
+    buildBtn: { ru: "Собрать команду", en: "Build command" },
+    loading: { ru: "Загрузка…", en: "Loading…" },
     netsFail: { ru: "Сети не загрузились", en: "Networks failed to load" },
     hintNovice: { ru: "кошельки — ваши адреса · health — живость сети", en: "wallets are your addresses · health is net liveness" },
     tap: { ru: "кран", en: "faucet" },
@@ -193,9 +197,10 @@
   function setMain(btn) {
     try {
       if (!tg || !tg.MainButton) return;
+      if (_mainHandler) { try { tg.MainButton.offClick(_mainHandler); } catch (e) {} }
+      _mainHandler = null;
       if (!btn) { tg.MainButton.hide(); return; }
       tg.MainButton.setText(btn.text);
-      if (_mainHandler) { try { tg.MainButton.offClick(_mainHandler); } catch (e) {} }
       _mainHandler = btn.onClick;
       tg.MainButton.onClick(btn.onClick);
       tg.MainButton.show();
@@ -205,7 +210,7 @@
   /* ---------- поле ---------- */
   var prevCells = "";
   function gridHtml(cells, total) {
-    cells = (cells || "").slice(0, 400);
+    cells = typeof cells === "string" ? cells.slice(0, 400).replace(/[^iwoer]/g, "i") : "";
     var counts = { i: 0, w: 0, o: 0, e: 0, r: 0 };
     var out = "";
     for (var i = 0; i < cells.length; i++) {
@@ -346,47 +351,85 @@
   }
 
   /* ---------- сеть и масштаб (3 шага) ---------- */
-  function renderNets() {
-    var h = backRow() + '<div class="tma-card"><p>' + esc(tr("step")) + " " + wiz.step + "/3</p>";
-    if (wiz.step === 1) {
-      h += nets.map(function (n) {
-        return '<button class="tma-btn" data-net="' + esc(n.slug) + '">' + esc(n.name) + "</button>";
-      }).join("") + (nets.length
-        ? '<div class="tma-row"><button class="tma-btn" data-netgo="1">' + esc(tr("toField")) + "</button></div>" +
-          "<p>" + esc(tr("toFieldNote")) + "</p>"
-        : "<p>" + esc(tr("netsFail")) + ' — <button class="tma-btn" data-go="nets">' + esc(tr("retry")) + "</button></p>");
-    } else if (wiz.step === 2) {
-      h += "<p>" + esc(tr("walletsN")) + "</p>" + presets.wallets.map(function (w) {
-        return '<button class="tma-btn" data-w="' + w + '">' + w + "</button>";
-      }).join("") + "<p>" + esc(tr("cyclesN")) + "</p>" + presets.cycles.map(function (c) {
-        return '<button class="tma-btn" data-c="' + c + '">' + (c === 0 ? "∞" : c) + "</button>";
-      }).join("");
-    } else {
-      h += "<p>" + esc(tr("profNote")) + "</p>" + presets.profiles.map(function (p) {
-        return '<button class="tma-btn" data-p="' + p + '">' + p + "</button>";
-      }).join("") +
-        '<div class="tma-row"><button class="tma-btn" data-f="1">' + esc(tr("withTap")) + "</button>" +
-        '<button class="tma-btn" data-f="0">' + esc(tr("withoutTap")) + "</button></div>";
+  async function loadNetworks() {
+    if (netsLoading || sessionExpired) return;
+    netsLoading = true;
+    if (tab === "nets") renderNets();
+    try {
+      var body = await api("/api/miniapp/networks");
+      var p = body.presets || {};
+      nets = Array.isArray(body.networks) ? body.networks.filter(function (n) {
+        return n && typeof n.slug === "string" && typeof n.name === "string";
+      }) : [];
+      presets = ["wallets", "cycles", "profiles"].every(function (k) {
+        return Array.isArray(p[k]) && p[k].length;
+      }) ? p : null;
+      if (nets.length && !nets.some(function (n) { return n.slug === wiz.net; })) wiz.net = nets[0].slug;
+    } catch (e) { nets = []; presets = null; }
+    finally {
+      netsLoading = false;
+      if (!sessionExpired && tab === "nets") renderNets();
     }
+  }
+  function choice(attr, value, label, selected) {
+    return '<button class="tma-btn" data-' + attr + '="' + esc(value) +
+      '" aria-pressed="' + (selected ? "true" : "false") + '">' + esc(label) + '</button>';
+  }
+  function renderNets() {
+    if (sessionExpired || tab !== "nets") return;
+    var h = backRow() + '<div class="tma-card"><p>' + esc(tr("step")) + " " + wiz.step + "/3</p>";
+    if (netsLoading || !nets.length || !presets) {
+      screen.innerHTML = h + '<p>' + esc(tr(netsLoading ? "loading" : "netsFail")) + '</p>' +
+        (netsLoading ? "" : '<button class="tma-btn" data-act="retry-nets">' + esc(tr("retry")) + '</button>') + '</div>';
+      setMain(null);
+      return;
+    }
+    h += '<p>' + esc(tr("selectedNet")) + ': <b>' + esc(wiz.net) + '</b></p>';
+    if (wiz.step === 1) {
+      h += '<div class="tma-row">' + nets.map(function (n) {
+        return choice("net", n.slug, n.name, wiz.net === n.slug);
+      }).join("") + '</div><div class="tma-row"><button class="tma-btn" data-netgo="1">' +
+        esc(tr("toField")) + '</button></div><p>' + esc(tr("toFieldNote")) + '</p>';
+    } else if (wiz.step === 2) {
+      h += '<p>' + esc(tr("walletsN")) + '</p><div class="tma-row">' + presets.wallets.map(function (w) {
+        return choice("w", w, w, wiz.wallets === w);
+      }).join("") + '</div><p>' + esc(tr("cyclesN")) + '</p><div class="tma-row">' + presets.cycles.map(function (n) {
+        return choice("c", n, n === 0 ? "∞" : n, wiz.cycles === n);
+      }).join("") + '</div>';
+    } else {
+      h += '<p>' + esc(tr("profNote")) + '</p><div class="tma-row">' + presets.profiles.map(function (p) {
+        return choice("p", p, p, wiz.profile === p);
+      }).join("") + '</div><div class="tma-row">' +
+        choice("f", 1, tr("withTap"), wiz.faucet) + choice("f", 0, tr("withoutTap"), !wiz.faucet) + '</div>';
+    }
+    h += '<div class="tma-row">' +
+      (wiz.step > 1 ? '<button class="tma-btn" data-act="prev-step">' + esc(tr("backStep")) + '</button>' : '') +
+      '<button class="tma-btn" data-act="' + (wiz.step < 3 ? "next-step" : "build-cmd") + '">' +
+      esc(tr(wiz.step < 3 ? "nextBtn" : "buildBtn")) + '</button></div>';
     screen.innerHTML = h + "</div>";
     setMain(wiz.step < 3
-      ? { text: tr("nextBtn"), onClick: function () { wiz.step = Math.min(3, wiz.step + 1); renderNets(); } }
-      : null);
+      ? { text: tr("nextBtn"), onClick: function () { wiz.step++; renderNets(); } }
+      : { text: tr("buildBtn"), onClick: function () { buildCmd(false); } });
   }
   async function buildCmd(sendYaml) {
+    if (commandBusy || sessionExpired || tab !== "nets" || !presets) return;
+    commandBusy = true;
+    var renderId = dangerRender;
     setProgress(true);
     try {
       var body = await jpost("/api/miniapp/command", {
         kind: sendYaml ? "cfg_send" : "cmd", net: wiz.net, wallets: wiz.wallets,
         cycles: wiz.cycles, profile: wiz.profile, faucet: wiz.faucet });
+      if (sessionExpired || tab !== "nets" || renderId !== dangerRender) return;
       if (sendYaml) { toast(tr("yamlSent")); haptic("ok"); return; }
+      setMain(null);
       screen.innerHTML = backRow() + '<div class="tma-card"><pre id="cmdPre">' +
         esc(body.cmd) + '</pre><div class="tma-row"><button class="tma-btn" data-act="copy">' +
         esc(tr("copyBtn")) + "</button>" + '<button class="tma-btn" data-act="yamlsend">' + esc(tr("yamlFile")) + "</button>" +
         '<button class="tma-btn" data-act="verify">' + esc(tr("verifyBtn")) + "</button></div><div id=\"verifyOut\"></div></div>";
       haptic("ok");
     } catch (e) { haptic("err"); toast(String(e.message || e)); }
-    setProgress(false);
+    finally { commandBusy = false; setProgress(false); }
   }
 
   /* ---------- история ---------- */
@@ -628,6 +671,10 @@
     }
     var act = el.getAttribute("data-act");
     if (act === "refresh") { loadState(true); return; }
+    if (act === "retry-nets") { loadNetworks(); return; }
+    if (act === "prev-step") { wiz.step = Math.max(1, wiz.step - 1); renderNets(); return; }
+    if (act === "next-step") { wiz.step = Math.min(3, wiz.step + 1); renderNets(); return; }
+    if (act === "build-cmd") { buildCmd(false); return; }
     if (act === "drip") {
       (async function () {
         var ok = false;
@@ -668,17 +715,17 @@
       })();
       return;
     }
-    if (el.getAttribute("data-net")) { wiz.net = el.getAttribute("data-net"); wiz.step = 2; renderNets(); return; }
-    if (el.getAttribute("data-w")) { wiz.wallets = parseInt(el.getAttribute("data-w"), 10); return; }
-    if (el.getAttribute("data-c")) { wiz.cycles = parseInt(el.getAttribute("data-c"), 10); return; }
+    if (el.getAttribute("data-net")) { wiz.net = el.getAttribute("data-net"); renderNets(); return; }
+    if (el.hasAttribute("data-w")) { wiz.wallets = parseInt(el.getAttribute("data-w"), 10); renderNets(); return; }
+    if (el.hasAttribute("data-c")) { wiz.cycles = parseInt(el.getAttribute("data-c"), 10); renderNets(); return; }
     if (el.getAttribute("data-p")) {
       wiz.profile = el.getAttribute("data-p");
-      setMain({ text: tr("doneBtn"), onClick: function () { buildCmd(false); } });
+      renderNets();
       return;
     }
     if (el.getAttribute("data-f")) {
       wiz.faucet = el.getAttribute("data-f") === "1";
-      buildCmd(false);
+      renderNets();
       return;
     }
     if (el.getAttribute("data-exp")) { doExport(el.getAttribute("data-exp")); return; }
@@ -743,10 +790,7 @@
     hideGate();
     tabs.hidden = false;
     syncBack(false);
-    api("/api/miniapp/networks").then(function (b) {
-      nets = b.networks || [];
-      presets = b.presets || presets;
-    }).catch(function () { /* молча */ });
+    loadNetworks();
     loadState(true);
     startPoll();
   })();

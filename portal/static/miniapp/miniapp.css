@@ -2,7 +2,7 @@
    без hover-зависимости, без горизонтального скролла. Классы те же,
    что использует app.js. Цвета статусов — те же смыслы, что на сайте. */
 .tma {
-  color-scheme: dark light;
+  color-scheme: dark;
   touch-action: manipulation;
   -webkit-text-size-adjust: 100%;
   overscroll-behavior-y: none;
@@ -16,6 +16,8 @@
   --y2k-cyan: #00f0ff;
   --y2k-red: #ff0055;
   --y2k-amber: #f59e0b;
+  --y2k-button: #1e2538;
+  --y2k-idle: #94a3b8;
   max-width: 430px;
   margin: 0 auto;
   min-height: 100vh;
@@ -48,14 +50,14 @@
 .tma-sub { color: var(--y2k-cyan); font-size: 12px; font-weight: 700; }
 .tma-tabs {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 6px;
   margin-bottom: 12px;
 }
 .tma-tabs button, .tma-btn {
   min-height: 44px;
   padding: 10px 8px;
-  background: #1e2538;
+  background: var(--y2k-button);
   border-top: 2px solid var(--y2k-edge);
   border-left: 2px solid var(--y2k-edge);
   border-right: 2px solid #000;
@@ -66,7 +68,10 @@
   font-size: 13px;
   font-weight: 700;
 }
-.tma-tabs button.on { border-color: var(--y2k-acid); color: var(--y2k-acid); }
+.tma-tabs button.on, .tma-btn[aria-pressed="true"] { border-color: var(--y2k-acid); color: var(--y2k-acid); }
+.tma-tabs button { min-width: 0; overflow-wrap: anywhere; }
+.tma .tma-btn:disabled { opacity: .65; }
+.tma .tma-card { min-width: 0; overflow-wrap: anywhere; }
 .tma-screen { display: flex; flex-direction: column; gap: 10px; }
 .tma-card {
   background: var(--y2k-panel);
@@ -96,7 +101,7 @@
   border-radius: 0;
   user-select: none;
 }
-.c-i { color: #3a4356; background: #10141f; }
+.c-i { color: var(--y2k-idle); background: #10141f; }
 .c-w { color: var(--y2k-cyan); border-color: var(--y2k-cyan); background: #062a30; }
 .c-o { color: var(--y2k-acid); border-color: var(--y2k-acid); background: #16280a; }
 .c-e { color: var(--y2k-red); border-color: var(--y2k-red); background: #2b0a16; }
@@ -189,17 +194,14 @@
   --y2k-inset: #ece7d8;
   --y2k-ink: #14110a;
   --y2k-dim: #5b564a;
-  --y2k-edge: #14110a;
-}
-@media (prefers-color-scheme: light) {
-  .tma:not([data-tma-theme="dark"]) {
-    --y2k-bg: #f4f1e8;
-    --y2k-panel: #ffffff;
-    --y2k-inset: #ece7d8;
-    --y2k-ink: #14110a;
-    --y2k-dim: #5b564a;
-    --y2k-edge: #14110a;
-  }
+  --y2k-edge: #746e61;
+  --y2k-button: #ece7d8;
+  --y2k-acid: #365314;
+  --y2k-cyan: #005b78;
+  --y2k-red: #9f1239;
+  --y2k-amber: #92400e;
+  --y2k-idle: #5b564a;
+  color-scheme: light;
 }
 .tma[data-tma-theme="light"] .tma-head {
   background: linear-gradient(90deg, #ffd23f 0%, #ff9d00 55%, #ff6b00 100%);
@@ -207,6 +209,11 @@
 /* Видимый фокус с клавиатуры: раньше правил :focus не было вообще. */
 .tma-btn:focus-visible,.tma-tabs button:focus-visible,.tma select:focus-visible,.tma input:focus-visible,.tma a:focus-visible{outline:3px solid var(--y2k-cyan);outline-offset:2px}
 .tma[data-tma-theme="light"] .tma-title { color: #14110a; text-shadow: none; }
-.tma[data-tma-theme="light"] .tma-sub { color: #0b5fff; }
-.tma[data-tma-theme="light"] .c-i { color: #8a8578; background: #e3ddcc; }
+.tma[data-tma-theme="light"] .c-i { color: var(--y2k-idle); background: #e3ddcc; }
+.tma[data-tma-theme="light"] .c-w { background: #d6eef2; }
+.tma[data-tma-theme="light"] .c-o { background: #e4edc9; }
+.tma[data-tma-theme="light"] .c-e { background: #fce1e7; }
+.tma[data-tma-theme="light"] .c-r { background: #fce8c7; }
+.tma[data-tma-theme="light"] .tma-sub { color: #172554; }
+body.tma-page:has(.tma[data-tma-theme="light"]) { background: #f4f1e8; }
 .tma[data-tma-theme="light"] .tma th { background: #14110a; color: #f4f1e8; }
