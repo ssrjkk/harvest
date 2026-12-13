@@ -22,6 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from core.chaos import run_offline_chaos  # noqa: E402
+from core.loadcheck import MAX_CONCURRENCY, MAX_RUNS, run_offline_load  # noqa: E402
 from core.run_store import MAX_HISTORY, recent_runs, save_run  # noqa: E402
 from core.scenario import run_rpc_smoke  # noqa: E402
 from core.soak import run_rpc_soak  # noqa: E402
@@ -68,12 +69,15 @@ def main() -> int:
     action.add_argument("--config", type=Path)
     action.add_argument("--history", action="store_true")
     action.add_argument("--chaos-offline", action="store_true", help="Synthetic faults; no network")
+    action.add_argument("--load-offline", action="store_true", help="Synthetic concurrency; no network")
     parser.add_argument("--store", type=Path, help="Separate local QA SQLite archive")
     parser.add_argument("--limit", type=int, default=20, help="History size, 1–100")
     parser.add_argument("--timeout", type=float, default=8.0)
     parser.add_argument("--scenario", choices=("smoke", "soak"), default="smoke")
     parser.add_argument("--samples", type=int, choices=range(2, 13), default=3)
     parser.add_argument("--interval", type=float, default=10.0)
+    parser.add_argument("--runs", type=int, choices=range(1, MAX_RUNS + 1), default=12)
+    parser.add_argument("--concurrency", type=int, choices=range(1, MAX_CONCURRENCY + 1), default=3)
     args = parser.parse_args()
     if not 1 <= args.limit <= MAX_HISTORY:
         parser.error("--limit must be in [1, 100]")
@@ -89,8 +93,12 @@ def main() -> int:
         parser.error("--timeout must be in (0, 60]")
     if not 5 <= args.interval <= 60:
         parser.error("--interval must be in [5, 60] seconds")
+    if args.load_offline and args.concurrency > args.runs:
+        parser.error("--concurrency must not exceed --runs")
     try:
-        if args.chaos_offline:
+        if args.load_offline:
+            report = asyncio.run(run_offline_load(runs=args.runs, concurrency=args.concurrency))
+        elif args.chaos_offline:
             report = asyncio.run(run_offline_chaos())
         else:
             config = yaml.safe_load(args.config.read_text(encoding="utf-8"))
@@ -98,11 +106,14 @@ def main() -> int:
                                          samples=args.samples, interval_s=args.interval))
     except Exception:
         # Do not echo config paths, RPC URLs, credentials or remote error bodies.
-        scenario = "rpc-chaos-offline-v1" if args.chaos_offline else f"rpc-{args.scenario}-v1"
+        if args.load_offline:
+            scenario = "rpc-load-offline-v1"
+        else:
+            scenario = "rpc-chaos-offline-v1" if args.chaos_offline else f"rpc-{args.scenario}-v1"
         report = {"schema_version": 1, "scenario": scenario, "run_id": str(uuid4()),
                   "started_at": datetime.now(UTC).isoformat(), "steps": [],
                   "status": "blocked", "reason": "invalid_config_or_transport"}
-        if args.chaos_offline:
+        if args.chaos_offline or args.load_offline:
             report["execution_mode"] = "synthetic"
     print(json.dumps(report, ensure_ascii=False, indent=2))
     if args.store is not None:

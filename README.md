@@ -27,7 +27,8 @@ misconfiguration but is not proof of a malicious RPC's identity.
 
 - Read-only RPC smoke scenario with versioned JSON evidence.
 - Bounded sequential RPC soak observation with explicit progress checks.
-- Configurable load/cycle execution; formal load and chaos verdicts are not yet implemented.
+- Offline synthetic load and fault-injection checks with explicit verdicts.
+- Configurable wallet cycle execution; real endpoint load and failover verdicts are not implemented.
 - Multi-wallet execution with configurable concurrency and cycles.
 - Multi-RPC failover, EIP-1559 fallback and faucet handling.
 - Local and published dashboards with PnL aggregates and health metrics.
@@ -151,6 +152,18 @@ wrong chain, transport failure, injected timeout, malformed block and recovery.
 PASS means classification and dependent-step blocking matched expectations.
 The report is explicitly synthetic; it does not measure a real RPC or validate
 network failover. No endpoint or wallet is accessed.
+
+### Offline concurrency check
+
+```bash
+python tools/run_rpc_scenario.py --load-offline --runs 12 --concurrency 3 --store qa-runs.db
+```
+
+Up to 24 synthetic smoke runs with at most four simultaneous fixture calls.
+The check verifies per-run isolation, expected request sequences, unique IDs,
+and concurrency bounds. Local sample timings (nearest-rank p50/p95) are
+diagnostic, not network latency or an endpoint throughput benchmark.
+No external requests or transactions are made. Reports are marked synthetic.
 
 ## Checks
 

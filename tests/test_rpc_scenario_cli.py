@@ -159,3 +159,17 @@ def test_offline_chaos_cli_no_network(tmp_path, monkeypatch, capsys):
     report = json.loads(capsys.readouterr().out)
     assert report["execution_mode"] == "synthetic"
     assert cli.recent_runs(store) == [report]
+
+
+def test_offline_load_cli_no_network(tmp_path, monkeypatch, capsys):
+    store = tmp_path / "qa.db"
+    monkeypatch.setattr("sys.argv", [
+        "rpc", "--load-offline", "--runs", "4", "--concurrency", "2", "--store", str(store),
+    ])
+    with patch.object(cli.aiohttp, "ClientSession") as session:
+        assert cli.main() == 0
+        session.assert_not_called()
+    report = json.loads(capsys.readouterr().out)
+    assert report["execution_mode"] == "synthetic"
+    assert report["metrics"]["peak_fixture_calls"] == 2
+    assert cli.recent_runs(store) == [report]
