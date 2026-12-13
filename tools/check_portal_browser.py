@@ -57,7 +57,10 @@ def fixture(context, flags, writes):
                     }, {"run_id": "fixture-soak", "scenario": "rpc-soak-v1", "status": "inconclusive",
                         "reason": "no_height_progress_observed", "steps": []},
                         {"run_id": "fixture-chaos", "scenario": "rpc-chaos-offline-v1", "status": "pass",
-                         "execution_mode": "synthetic", "expected_chain_id": 46630, "steps": []}]})
+                         "execution_mode": "synthetic", "expected_chain_id": 46630, "steps": []},
+                        {"run_id": "fixture-load", "scenario": "rpc-load-offline-v1", "status": "pass",
+                         "execution_mode": "synthetic", "metrics": {"p50_sample_ms": 1, "p95_sample_ms": 2,
+                                                                      "peak_fixture_calls": 3}, "steps": []}]})
             elif path in ("/api/miniapp/history", "/api/cycle-history"):
                 statuses = ("no_observed_errors", "issues_observed", "insufficient_data")
                 route.fulfill(json={"history": [
@@ -112,12 +115,15 @@ def check_portal(browser):
     expect(page.locator("#tQaRuns pre")).to_contain_text("observed_chain_id")
     page.locator("#qaScenarioFilter").select_option("rpc-soak-v1")
     expect(page.locator("#tQaRuns")).to_contain_text("no_height_progress_observed")
-    expect(page.locator("#qaFilterCount")).to_have_text("Показано 1 из 3")
+    expect(page.locator("#qaFilterCount")).to_have_text("Показано 1 из 4")
     page.locator("#qaVerdictFilter").select_option("pass")
-    expect(page.locator("#qaFilterCount")).to_have_text("Показано 0 из 3")
+    expect(page.locator("#qaFilterCount")).to_have_text("Показано 0 из 4")
     page.locator("#qaScenarioFilter").select_option("rpc-chaos-offline-v1")
     expect(page.locator("#tQaRuns")).to_contain_text("Симуляция")
     expect(page.locator("#tQaRuns")).not_to_contain_text("46630")
+    page.locator("#qaScenarioFilter").select_option("rpc-load-offline-v1")
+    expect(page.locator("#tQaRuns")).to_contain_text("Локально: p50 1 ms · p95 2 ms")
+    expect(page.locator("#tQaRuns")).to_contain_text("Пик вызовов: 3")
     page.locator("#qaScenarioFilter").select_option("")
     page.locator("#qaVerdictFilter").select_option("")
     flags["qa_error"] = True

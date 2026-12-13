@@ -43,3 +43,15 @@ def test_cancel_propagates():
     with patch("core.loadcheck.run_rpc_smoke", new=AsyncMock(side_effect=asyncio.CancelledError)):
         with pytest.raises(asyncio.CancelledError):
             asyncio.run(run_offline_load(runs=1, concurrency=1))
+
+
+def test_unexpected_fixture_call_and_wrong_params_fail():
+    async def broken_runner(chain, rpc, **kwargs):
+        with pytest.raises(AssertionError, match="Unexpected fixture request"):
+            await rpc("eth_getBlockByNumber", ["0x999", False])
+        return {"status": "pass", "steps": [], "run_id": "fixture", "duration_ms": 0}
+
+    with patch("core.loadcheck.run_rpc_smoke", side_effect=broken_runner):
+        report = asyncio.run(run_offline_load(runs=1, concurrency=1))
+    assert report["status"] == "fail"
+    assert report["steps"][0]["evidence"]["methods"] == ["eth_getBlockByNumber"]

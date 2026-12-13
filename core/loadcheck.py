@@ -26,6 +26,7 @@ async def run_offline_load(*, runs: int = 12, concurrency: int = 3) -> dict:
         raise ValueError("Invalid number of runs")
     if type(concurrency) is not int or not 1 <= concurrency <= min(runs, MAX_CONCURRENCY):
         raise ValueError("Invalid concurrency")
+    started_at = datetime.now(UTC).isoformat()
     started = time.monotonic()
     slots = asyncio.Semaphore(concurrency)
     active = peak = 0
@@ -71,10 +72,10 @@ async def run_offline_load(*, runs: int = 12, concurrency: int = 3) -> dict:
     steps = await asyncio.gather(*(sample(index) for index in range(runs)))
     durations = sorted(step["duration_ms"] for step in steps)
     passed = (all(step["status"] == "pass" for step in steps)
-              and peak <= concurrency and len({s["evidence"]["sample_run_id"] for s in steps}) == runs)
+              and peak == concurrency and len({s["evidence"]["sample_run_id"] for s in steps}) == runs)
     return {
         "schema_version": 1, "run_id": str(uuid4()), "scenario": "rpc-load-offline-v1",
-        "started_at": datetime.now(UTC).isoformat(), "expected_chain_id": _CHAIN,
+        "started_at": started_at, "expected_chain_id": _CHAIN,
         "execution_mode": "synthetic", "status": "pass" if passed else "fail",
         "reason": "concurrent_samples_passed" if passed else "concurrent_sample_invariant_failed",
         "parameters": {"runs": runs, "concurrency": concurrency},

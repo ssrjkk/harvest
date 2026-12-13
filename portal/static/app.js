@@ -358,11 +358,13 @@ function renderQaRuns() {
   $("tQaRuns").innerHTML = runs.map(run => {
     const status = Object.hasOwn(badges, run.status) ? run.status : "unknown";
     const steps = Array.isArray(run.steps) ? run.steps : [];
+    const metrics = run.scenario === "rpc-load-offline-v1" && run.metrics ?
+      `<div class="qa-reason">Локально: p50 ${esc(run.metrics.p50_sample_ms ?? "—")} ms · p95 ${esc(run.metrics.p95_sample_ms ?? "—")} ms<br>Пик вызовов: ${esc(run.metrics.peak_fixture_calls ?? "—")}</div>` : "";
     const evidence = steps.map(s => `<li><b>${esc(s.step)}</b> · ${esc(s.status)} ·
       ${esc(s.reason)} · ${esc(s.duration_ms)} ms<pre>${esc(JSON.stringify(s.evidence || {}, null, 2))}</pre></li>`).join("");
     return `<tr><td><b>${esc(run.scenario || "—")}</b><br><span class="mono">${esc(run.run_id)}</span></td>
       <td><span class="badge ${badges[status] || ""}">${esc(status.toUpperCase())}</span>
-        <div class="qa-reason">${esc(run.reason || "")}</div></td>
+        <div class="qa-reason">${esc(run.reason || "")}</div>${metrics}</td>
       <td class="num">${run.execution_mode === "synthetic" ? "Симуляция" : esc(run.expected_chain_id ?? "—")}</td>
       <td>${esc(run.started_at || "—")}<br>${esc(run.duration_ms ?? "—")} ms</td>
       <td><details><summary>Шагов: ${steps.length}</summary><ul>${evidence}</ul></details></td></tr>`;
