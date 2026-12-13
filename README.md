@@ -170,6 +170,16 @@ and concurrency bounds. Local sample timings (nearest-rank p50/p95) are
 diagnostic, not network latency or an endpoint throughput benchmark.
 No external requests or transactions are made. Reports are marked synthetic.
 
+## Network discovery safety
+
+`python -m core.netdiscovery --scan --hunt --max-blocks 10 --out config_auto.yaml`
+produces a local template for an approved testnet. Observed addresses and
+selectors are unverified metadata only: they are not executable contract
+calls. Review ABI and arguments independently. The generated template has
+only the transfer action and disables faucet funding by default. Discovery
+does not authorize a run or prove contract identity. Block scans are capped
+at 30; failed discovery never reports an unwritten configuration as saved.
+
 ## Checks
 
 ```bash

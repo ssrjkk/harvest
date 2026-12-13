@@ -37,7 +37,8 @@ async def execute(config: dict, timeout_s: float, *, scenario: str = "smoke",
     if isinstance(url, list):
         url = url[0]
     parsed = urlsplit(url)
-    if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password:
+    if (parsed.scheme != "https" or not parsed.hostname
+            or parsed.username is not None or parsed.password is not None):
         raise ValueError("RPC must be an HTTPS URL without embedded credentials")
     async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=timeout_s)) as session:
         async def rpc(method: str, params: list):

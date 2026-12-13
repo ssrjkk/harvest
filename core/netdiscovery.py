@@ -1,10 +1,9 @@
 """Автоконфигурация сетей: разведка живых тестнетов и генерация конфига.
 
-Прорывная фича «zero-config»: harvest сам находит живую сеть из встроенного
-реестра (проба RPC: chain_id / blockNumber / gasPrice), сканирует свежие блоки
-и предлагает ТОП вызываемых контрактов (подсказка протокола), после чего
-собирает рабочий конфиг config_auto.yaml — RPC, chain_id, символ, explorer,
-кран и действия уже вписанными. Другие фармеры настраивают всё это руками.
+Разведка проверяет RPC известных тестнетов и собирает шаблон config_auto.yaml.
+Наблюдаемые адреса и селекторы — только подсказки для ручного анализа.
+Они не подтверждают ABI, тип контракта или безопасность вызова и никогда
+автоматически не превращаются в исполняемые действия.
 
 CLI:
     python -m core.netdiscovery --scan                 # живые сети + отчёт
@@ -17,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import re
 import time
 from collections import Counter
 from dataclasses import dataclass, field
@@ -312,7 +312,7 @@ async def scan_networks(
 
 
 def _is_contract_addr(addr: str | None) -> bool:
-    if not addr or not isinstance(addr, str) or not addr.startswith("0x") or len(addr) != 42:
+    if not isinstance(addr, str) or not re.fullmatch(r"0x[0-9a-fA-F]{40}", addr):
         return False
     return addr.lower() not in _SYSTEM_EMPTY
 
@@ -328,7 +328,10 @@ def aggregate_contracts(blocks: list[dict | None]) -> list[ContractHint]:
     for block in blocks:
         if not isinstance(block, dict):
             continue
-        for tx in block.get("transactions") or []:
+        transactions = block.get("transactions")
+        if not isinstance(transactions, list):
+            continue
+        for tx in transactions:
             if not isinstance(tx, dict):
                 continue
             to = tx.get("to")
@@ -337,8 +340,8 @@ def aggregate_contracts(blocks: list[dict | None]) -> list[ContractHint]:
             key = (to or "").lower()
             hits[key] += 1
             data = tx.get("input") or tx.get("data") or ""
-            if isinstance(data, str) and data.startswith("0x") and len(data) >= 10 and data != "0x":
-                sel.setdefault(key, Counter())[data[:10]] += 1
+            if isinstance(data, str) and re.match(r"^0x[0-9a-fA-F]{8}", data):
+                sel.setdefault(key, Counter())[data[:10].lower()] += 1
     hints = [ContractHint(address=a, calls=n, selectors=sel.get(a, Counter())) for a, n in hits.most_common(HUNT_TOP)]
     return hints
 
@@ -349,7 +352,9 @@ async def hunt_contracts(
     max_blocks: int = HUNT_MAX_BLOCKS,
     top: int = HUNT_TOP,
 ) -> list[ContractHint]:
-    """Сканирование последних N блоков и ТОП вызываемых контрактов."""
+    """Сканирование не более N свежих блоков; результаты только для анализа."""
+    if type(max_blocks) is not int or not 1 <= max_blocks <= HUNT_MAX_BLOCKS:
+        raise ValueError("max_blocks must be 1-30")
     timeout = aiohttp.ClientTimeout(total=_PROBE_TIMEOUT)
     sem = asyncio.Semaphore(max(1, min(_MAX_CONCURRENCY, max_blocks)))
 
@@ -362,7 +367,7 @@ async def hunt_contracts(
 
     async with aiohttp.ClientSession(timeout=timeout) as session:
         latest = int(await _rpc("eth_blockNumber", rpc_url, session=session), 16)
-        window = range(max(0, latest - max_blocks), latest + 1)
+        window = range(max(0, latest - max_blocks + 1), latest + 1)
         blocks = await asyncio.gather(*(_block(n, session) for n in window))
     return aggregate_contracts(list(blocks))[:top]
 
@@ -372,24 +377,10 @@ async def hunt_contracts(
 # ---------------------------------------------------------------------------
 
 
-def _action_from_hint(hint: ContractHint, weight: float = 0.3) -> dict:
-    """contract_call действие из найденного контракта (без ABI — value+data)."""
-    action: dict[str, Any] = {"type": "contract_call", "contract": hint.address, "weight": weight}
-    sels = hint.top_selectors
-    if sels:
-        action["method"] = sels[0]
-    action["min_amount"] = 0.00005
-    action["max_amount"] = 0.0005
-    return action
-
-
 def build_config(probe: ProbeResult, hints: list[ContractHint] | None = None) -> dict:
-    """Полный валидный конфиг из живой пробы (+ подсказки контрактов).
-
-    Заглушка transfer всегда на месте (фарм работает в любом случае);
-    найденные контракты добавляются как contract_call. network.meta
-    хранит инфо о разведке и список hints — для портала/doctor.
-    """
+    """Template for an approved testnet; observed selectors are metadata only."""
+    if type(probe.chain_id) is not int or probe.chain_id not in TESTNET_CHAIN_IDS or not probe.chain_ok:
+        raise ValueError("Unapproved or mismatched testnet chain ID")
     hints = hints or []
     actions: list[dict] = [
         {
@@ -400,7 +391,6 @@ def build_config(probe: ProbeResult, hints: list[ContractHint] | None = None) ->
             "max_amount": 0.0003,
         }
     ]
-    actions += [_action_from_hint(h, weight=round(0.4 / max(len(hints), 1), 4)) for h in hints]
 
     config: dict[str, Any] = {
         "network": {
@@ -412,7 +402,7 @@ def build_config(probe: ProbeResult, hints: list[ContractHint] | None = None) ->
         },
         "wallets": {"count": 50, "file": "wallets.json", "generate_if_missing": True},
         "faucet": {
-            "enabled": bool(probe.candidate.faucets),
+            "enabled": False,
             "min_balance": 0.005,
             "target_balance": 0.05,
             "retries": 3,
@@ -503,7 +493,7 @@ def format_report(report: DiscoverReport) -> str:
         lines += [_fmt_probe(p) for p in report.live]
     if report.hints:
         lines.append("")
-        lines.append(f"ТОП-{len(report.hints)} активных контрактов (последние блоки):")
+        lines.append(f"ТОП-{len(report.hints)} наблюдаемых адресов (не подтверждённые контракты):")
         for h in report.hints:
             sels = ", ".join(h.top_selectors) if h.top_selectors else "(value-only)"
             lines.append(f"  {h.address}  calls={h.calls}  [{sels}]")
@@ -526,12 +516,12 @@ async def auto_discover(
     max_blocks: int = HUNT_MAX_BLOCKS,
 ) -> DiscoverReport:
     """Оркестратор: разведка -> хантинг -> конфиг -> запись."""
-    report = DiscoverReport(config_path=out_path)
+    report = DiscoverReport()
     try:
         if rpc_url:
             probe = await rpc_probe(rpc_url)
             if probe is None or not probe.chain_ok:
-                report.error = f"RPC недоступен или chain_id не совпал: {rpc_url}"
+                report.error = "RPC недоступен или chain_id не совпал"
                 return report
             report.live = [probe]
         elif scan:
@@ -540,12 +530,15 @@ async def auto_discover(
             report.error = "нет живых сетей"
             return report
         probe = report.live[0]
+        if type(probe.chain_id) is not int or probe.chain_id not in TESTNET_CHAIN_IDS or not probe.chain_ok:
+            report.error = "Сеть не входит в список разрешённых тестнетов"
+            return report
         if hunt:
             report.hints = await hunt_contracts(probe.rpc_url, max_blocks=max_blocks)
         report.config = build_config(probe, report.hints)
         report.config_path = write_config(report.config, out_path)
-    except Exception as e:
-        report.error = str(e)
+    except Exception:
+        report.error = "Не удалось сформировать конфиг (проверьте RPC, параметры и путь)"
     return report
 
 
@@ -565,7 +558,8 @@ def main_cli() -> int:
         print("Использование: python -m core.netdiscovery --scan [--hunt] [--out config_auto.yaml]")
         print("               python -m core.netdiscovery --rpc https://... [--hunt]")
         return 2
-    report = asyncio.run(auto_discover(scan=args.scan, hunt=args.hunt, out_path=args.out, rpc_url=args.rpc))
+    report = asyncio.run(auto_discover(scan=args.scan, hunt=args.hunt, out_path=args.out, rpc_url=args.rpc,
+                                       max_blocks=args.max_blocks))
     print(format_report(report))
     return 0 if (report.live and report.config_path and not report.error) else 1
 

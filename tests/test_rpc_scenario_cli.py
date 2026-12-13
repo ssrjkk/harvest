@@ -71,7 +71,10 @@ def test_transport_errors_are_inconclusive(response):
     assert "hidden" not in json.dumps(report)
 
 
-@pytest.mark.parametrize("url", ["http://rpc.example", "https://u:p@rpc.example", "https:///missing"])
+@pytest.mark.parametrize("url", [
+    "http://rpc.example", "https://u:p@rpc.example", "https:///missing", "https://@rpc.example",
+    "https://:@rpc.example",
+])
 def test_invalid_urls_rejected(url):
     with patch.object(cli.aiohttp, "ClientSession") as session:
         with pytest.raises(ValueError):

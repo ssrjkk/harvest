@@ -7,6 +7,7 @@ import tempfile
 import unittest
 from collections import Counter
 from pathlib import Path
+from unittest.mock import AsyncMock, MagicMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -16,11 +17,12 @@ from core.netdiscovery import (
     DiscoverReport,
     NetworkCandidate,
     ProbeResult,
-    _action_from_hint,
     _candidate_for,
     _fmt_probe,
     _is_contract_addr,
     aggregate_contracts,
+    auto_discover,
+    hunt_contracts,
     build_config,
     format_report,
     write_config,
@@ -86,17 +88,16 @@ class TestAggregate(unittest.TestCase):
     def test_aggregate_empty(self):
         self.assertEqual(aggregate_contracts([None, {}, {"transactions": None}]), [])
 
-    def test_action_from_hint(self):
-        h = ContractHint(address=_ADDR, calls=5, selectors=Counter({"0xaaaa": 3}))
-        a = _action_from_hint(h)
-        self.assertEqual(a["type"], "contract_call")
-        self.assertEqual(a["contract"], _ADDR)
-        self.assertEqual(a["method"], "0xaaaa")
-        self.assertIn("min_amount", a)
-
-    def test_action_from_hint_no_selectors(self):
-        h = ContractHint(address=_ADDR, calls=1, selectors=Counter())
-        self.assertNotIn("method", _action_from_hint(h))
+    def test_malformed_transactions_and_addresses(self):
+        hints = aggregate_contracts([
+            {"transactions": 123}, {"transactions": {"to": _ADDR}},
+            {"transactions": [{"to": "0x" + "z" * 40, "input": "0xdeadbeef"},
+                              {"to": _ADDR, "input": "0xzzzzzzzz"},
+                              {"to": _ADDR, "input": "0xDEADBEEF"}]},
+        ])
+        self.assertEqual(len(hints), 1)
+        self.assertEqual(hints[0].calls, 2)
+        self.assertEqual(hints[0].top_selectors, ["0xdeadbeef"])
 
 
 class TestBuildConfig(unittest.TestCase):
@@ -107,11 +108,17 @@ class TestBuildConfig(unittest.TestCase):
         self.assertEqual(cfg["actions"][0]["type"], "transfer")
         self.assertNotIn("meta", cfg["network"])
 
+    def test_unapproved_or_mismatched_chain(self):
+        for probe in (_probe(1), _probe(99999), _probe(46630, cand_chain=1), _probe(True)):
+            with self.assertRaises(ValueError):
+                build_config(probe)
+
     def test_build_config_with_hints(self):
         h = ContractHint(address=_ADDR, calls=3, selectors=Counter({"0xaaaa": 2}))
         cfg = build_config(_probe(), [h])
         types = [a["type"] for a in cfg["actions"]]
-        self.assertIn("contract_call", types)
+        self.assertEqual(types, ["transfer"])
+        self.assertFalse(cfg["faucet"]["enabled"])
         self.assertEqual(cfg["network"]["meta"]["block"], 100)
         self.assertEqual(cfg["network"]["meta"]["hints"][0]["address"], _ADDR)
 
@@ -143,6 +150,43 @@ class TestReportAndWrite(unittest.TestCase):
             out = str(Path(d) / "auto.yaml")
             self.assertEqual(write_config({"network": {"chain_id": 1}}, out), out)
             self.assertIn("chain_id", Path(out).read_text(encoding="utf-8"))
+
+
+class TestDiscoverySafety(unittest.IsolatedAsyncioTestCase):
+    async def test_unknown_chain_never_hunts_or_writes(self):
+        with patch("core.netdiscovery.rpc_probe", new=AsyncMock(return_value=_probe(1))), \
+                patch("core.netdiscovery.hunt_contracts", new=AsyncMock()) as hunt, \
+                patch("core.netdiscovery.write_config") as write:
+            report = await auto_discover(rpc_url="https://rpc.test", hunt=True)
+        self.assertTrue(report.error)
+        self.assertEqual(report.config_path, "")
+        hunt.assert_not_awaited()
+        write.assert_not_called()
+
+    async def test_failed_probe_does_not_echo_url_or_claim_file(self):
+        with patch("core.netdiscovery.rpc_probe", new=AsyncMock(return_value=None)):
+            report = await auto_discover(rpc_url="https://rpc.test/?token=fixture-secret")
+        self.assertNotIn("fixture-secret", format_report(report))
+        self.assertNotIn("Конфиг записан", format_report(report))
+
+    async def test_hunt_window_exact_and_bounded(self):
+        session = MagicMock()
+        session.__aenter__.return_value = session
+        with patch("core.netdiscovery.aiohttp.ClientSession", return_value=session), \
+                patch("core.netdiscovery._rpc", new=AsyncMock(side_effect=["0x5", {}, {}])) as rpc:
+            self.assertEqual(await hunt_contracts("https://rpc.test", max_blocks=2), [])
+            self.assertEqual([call.args[2][0] for call in rpc.await_args_list[1:]], ["0x4", "0x5"])
+        for count in (0, 31, True):
+            with self.assertRaises(ValueError):
+                await hunt_contracts("https://rpc.test", max_blocks=count)
+
+    async def test_write_failure_is_not_success_or_secret(self):
+        with patch("core.netdiscovery.rpc_probe", new=AsyncMock(return_value=_probe())), \
+                patch("core.netdiscovery.write_config", side_effect=OSError("fixture-secret")):
+            report = await auto_discover(rpc_url="https://rpc.test")
+        self.assertTrue(report.error)
+        self.assertEqual(report.config_path, "")
+        self.assertNotIn("fixture-secret", format_report(report))
 
 
 if __name__ == "__main__":
