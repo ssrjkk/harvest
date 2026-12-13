@@ -373,7 +373,22 @@ class TestWalletsExportApi(PortalExportTestBase, unittest.IsolatedAsyncioTestCas
             r = await client.post("/api/wallets/export", data="invalid", headers={"Content-Type": "application/json"})
             self.assertEqual(r.status, 400)
             self.assertEqual((await client.post("/api/wallets/export", json=[])).status, 400)
-            self.assertEqual((await client.post("/api/wallets/export", json={"password": "\\ud800"})).status, 403)
+            # JSON decodes this escape into an unpaired surrogate, not six literal characters.
+            response = await client.post("/api/wallets/export", json={"password": chr(0xD800)})
+            self.assertEqual(response.status, 403)
+            self.assertEqual((await response.json())["code"], "reauth_failed")
+
+    async def test_verifier_failure_denies_export(self):
+        daemon = _ExportDaemon()
+        daemon.export_wallets = mock.AsyncMock()
+        client, app = await self._client(daemon=daemon)
+        async with client:
+            _authed(client, app)
+            with mock.patch.object(auth, "verify_password_hash", side_effect=ValueError("fixture")):
+                response = await client.post("/api/wallets/export", json={"password": "test-export-passphrase"})
+            self.assertEqual(response.status, 403)
+            self.assertEqual((await response.json())["code"], "reauth_failed")
+            daemon.export_wallets.assert_not_awaited()
 
     async def test_revocation_during_reauthentication_denies_export(self):
         daemon = _ExportDaemon()

@@ -2009,26 +2009,25 @@ class TestNetConfig(unittest.TestCase):
         from core.netdiscovery import NetworkCandidate, ProbeResult
 
         cand = NetworkCandidate(
-            id="t", name="T", chain_id=1, symbol="ETH", rpc_urls=("https://x",), explorer="https://e"
+            id="t", name="T", chain_id=46630, symbol="ETH", rpc_urls=("https://x",), explorer="https://e"
         )
         return ProbeResult(
-            candidate=cand, rpc_url="https://x", chain_id=1, block_number=10, gas_price_wei=5, latency_ms=3.0
+            candidate=cand, rpc_url="https://x", chain_id=46630, block_number=10, gas_price_wei=5, latency_ms=3.0
         )
 
-    def test_action_hint(self):
-        from core.netdiscovery import ContractHint, _action_from_hint
+    def test_observed_selector_stays_metadata(self):
+        from core.netdiscovery import ContractHint, build_config
 
-        h = ContractHint(address="0x" + "aa" * 20, calls=2, selectors=Counter({"0xaaaa": 1}))
-        a = _action_from_hint(h)
-        self.assertIn("method", a)
-        h2 = ContractHint(address="0x" + "aa" * 20, calls=1, selectors=Counter())
-        self.assertNotIn("method", _action_from_hint(h2))
+        h = ContractHint(address="0x" + "aa" * 20, calls=2, selectors=Counter({"0xaaaaaaaa": 1}))
+        cfg = build_config(self._probe(), [h])
+        self.assertEqual([action["type"] for action in cfg["actions"]], ["transfer"])
+        self.assertEqual(cfg["network"]["meta"]["hints"][0]["selectors"], ["0xaaaaaaaa"])
 
     def test_build(self):
         from core.netdiscovery import ContractHint, build_config
 
         cfg = build_config(self._probe())
-        self.assertEqual(cfg["network"]["chain_id"], 1)
+        self.assertEqual(cfg["network"]["chain_id"], 46630)
         self.assertNotIn("meta", cfg["network"])
         h = ContractHint(address="0x" + "aa" * 20, calls=1, selectors=Counter())
         cfg2 = build_config(self._probe(), [h])
@@ -2109,15 +2108,18 @@ class TestNetAuto(unittest.IsolatedAsyncioTestCase):
     async def test_rpc_ok(self):
         from core import netdiscovery as nd
 
-        cand = nd.NetworkCandidate(id="a", name="A", chain_id=1, symbol="E", rpc_urls=())
+        cand = nd.NetworkCandidate(id="a", name="A", chain_id=46630, symbol="E", rpc_urls=())
         pr = nd.ProbeResult(
-            candidate=cand, rpc_url="https://x", chain_id=1, block_number=1, gas_price_wei=None, latency_ms=1.0
+            candidate=cand, rpc_url="https://x", chain_id=46630, block_number=1, gas_price_wei=None, latency_ms=1.0
         )
         with tempfile.TemporaryDirectory() as td:
             out = str(Path(td) / "o.yaml")
             with mock.patch.object(nd, "rpc_probe", new=AsyncMock(return_value=pr)):
                 rep = await nd.auto_discover(rpc_url="https://x", out_path=out)
                 self.assertTrue(rep.live)
+                self.assertFalse(rep.error)
+                self.assertEqual(rep.config_path, out)
+                self.assertTrue(Path(out).is_file())
 
     async def test_no_live(self):
         from core import netdiscovery as nd
@@ -2131,9 +2133,9 @@ class TestNetAuto(unittest.IsolatedAsyncioTestCase):
     async def test_scan_hunt_ok(self):
         from core import netdiscovery as nd
 
-        cand = nd.NetworkCandidate(id="a", name="A", chain_id=1, symbol="E", rpc_urls=())
+        cand = nd.NetworkCandidate(id="a", name="A", chain_id=46630, symbol="E", rpc_urls=())
         pr = nd.ProbeResult(
-            candidate=cand, rpc_url="https://x", chain_id=1, block_number=1, gas_price_wei=None, latency_ms=1.0
+            candidate=cand, rpc_url="https://x", chain_id=46630, block_number=1, gas_price_wei=None, latency_ms=1.0
         )
         with tempfile.TemporaryDirectory() as td:
             out = str(Path(td) / "o.yaml")
@@ -2143,6 +2145,9 @@ class TestNetAuto(unittest.IsolatedAsyncioTestCase):
             ):
                 rep = await nd.auto_discover(scan=True, hunt=True, out_path=out)
                 self.assertTrue(rep.live)
+                self.assertFalse(rep.error)
+                self.assertEqual(rep.config_path, out)
+                self.assertTrue(Path(out).is_file())
 
     async def test_exception(self):
         from core import netdiscovery as nd
@@ -2151,7 +2156,9 @@ class TestNetAuto(unittest.IsolatedAsyncioTestCase):
             out = str(Path(td) / "o.yaml")
             with mock.patch.object(nd, "scan_networks", side_effect=RuntimeError("boom")):
                 rep = await nd.auto_discover(scan=True, out_path=out)
-                self.assertIn("boom", rep.error)
+                self.assertTrue(rep.error)
+                self.assertNotIn("boom", rep.error)
+                self.assertEqual(rep.config_path, "")
 
     def test_cli_parse_and_main(self):
         from core import netdiscovery as nd
@@ -2176,8 +2183,9 @@ class TestNetAuto(unittest.IsolatedAsyncioTestCase):
             )
             rep_ok = nd.DiscoverReport(live=[pr], config_path=out, config={"actions": [{"type": "transfer"}]}, error="")
             with mock.patch.object(sys, "argv", ["netdiscovery", "--scan", "--out", out]):
-                with mock.patch.object(nd, "auto_discover", new=AsyncMock(return_value=rep_ok)):
+                with mock.patch.object(nd, "auto_discover", new=AsyncMock(return_value=rep_ok)) as discover:
                     self.assertEqual(nd.main_cli(), 0)
+                    self.assertEqual(discover.await_args.kwargs["max_blocks"], nd.HUNT_MAX_BLOCKS)
             # fail -> 1 (no live)
             rep_fail = nd.DiscoverReport(live=[], config_path="", config={}, error="bad")
             with mock.patch.object(sys, "argv", ["netdiscovery", "--scan"]):
