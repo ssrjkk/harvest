@@ -341,6 +341,7 @@ class MiniappCov(unittest.IsolatedAsyncioTestCase):
         secret = "s" * 32
         tok = _m.issue_confirm(secret, 123, "act")
         self.assertTrue(tok)
+        self.assertFalse(_m.consume_confirm(secret, "", 123, "act"))
         now = time.time()
         # просроченный токен
         _m._confirm_used["old"] = now - 10000
@@ -363,6 +364,20 @@ class MiniappCov(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(len(_m._confirm_used), 1)
             _m._prune_confirms(now + 1000)
             self.assertFalse(_m._confirm_used)
+        finally:
+            _m._confirm_used.clear()
+
+    async def test_confirmation_cannot_survive_restart(self):
+        secret = "s" * 32
+        token = _m.issue_confirm(secret, 123, "act")
+        try:
+            self.assertTrue(_m.consume_confirm(secret, token, 123, "act"))
+            _m._confirm_used.clear()
+            with mock.patch.object(_m, "_CONFIRM_EPOCH", "new-process"):
+                self.assertFalse(_m.consume_confirm(secret, token, 123, "act"))
+                new_token = _m.issue_confirm(secret, 123, "act")
+                self.assertTrue(_m.consume_confirm(secret, new_token, 123, "act"))
+                self.assertFalse(_m.consume_confirm(secret, new_token, 123, "act"))
         finally:
             _m._confirm_used.clear()
 

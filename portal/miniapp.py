@@ -16,6 +16,7 @@ import asyncio
 import hashlib
 import json
 import logging
+import secrets
 import time
 from datetime import UTC, datetime
 
@@ -138,12 +139,15 @@ def _deny() -> web.Response:
 # ---------- одноразовые токены подтверждения (п.1, п.5 ТЗ) ----------
 
 _CONFIRM_TTL = 300.0
+# A new process invalidates outstanding confirmations together with the replay cache.
+# A portal deployment is single-process; do not share these tokens across workers.
+_CONFIRM_EPOCH = secrets.token_hex(32)
 _confirm_used: dict[str, float] = {}
 
 
 def issue_confirm(secret: str, tg_id: int, action: str) -> str:
     """Токен на опасное действие: HMAC-подпись + jti, одноразовый."""
-    return auth.sign_token(secret, f"tma-confirm:{tg_id}:{action}", "", ttl=int(_CONFIRM_TTL))
+    return auth.sign_token(secret, f"tma-confirm:{_CONFIRM_EPOCH}:{tg_id}:{action}", "", ttl=int(_CONFIRM_TTL))
 
 
 _CONFIRM_CAPACITY = 10_000
@@ -160,7 +164,7 @@ def consume_confirm(secret: str, token: str, tg_id: int, action: str) -> bool:
     if not token:
         return False
     payload = auth.read_token(secret, token)
-    if payload is None or payload.get("sub") != f"tma-confirm:{tg_id}:{action}":
+    if payload is None or payload.get("sub") != f"tma-confirm:{_CONFIRM_EPOCH}:{tg_id}:{action}":
         return False
     jti = payload.get("jti")
     if not isinstance(jti, str) or not jti:

@@ -84,6 +84,9 @@ Telegram and Mini App secret export are separately disabled by default. Enable
 set `TELEGRAM_OWNER_ID` and include that owner in `TELEGRAM_ALLOW_IDS`. Other
 users cannot export or reveal secrets; group chats cannot reveal keys or collect
 export passwords. Telegram spoilers and auto-deletion are not encryption.
+Mini App export confirmations expire after five minutes, are single-use and
+are invalidated by a portal process restart. The portal is a single-process
+service; multi-worker operation would require a shared confirmation store.
 
 ## Checks
 
