@@ -45,6 +45,13 @@ def fixture(context, flags, writes):
                         "lang": "ru", "mode": "novice", "secret_export": flags["allowed"],
                         "running": False,
                     })
+            elif path in ("/api/miniapp/history", "/api/cycle-history"):
+                statuses = ("no_observed_errors", "issues_observed", "insufficient_data")
+                route.fulfill(json={"history": [
+                    {"id": i, "actions_ok": 2, "errors": int(i == 2), "wallets": 1,
+                     "assessment": {"status": status}, "duration_s": 1.5}
+                    for i, status in enumerate(statuses, 1)
+                ]})
             elif path == "/api/miniapp/networks":
                 if flags.get("nets_fail"):
                     route.fulfill(status=503, json={"error": "fixture unavailable"})
@@ -85,6 +92,10 @@ def check_portal(browser):
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
     page.goto(BASE)
+    page.locator('[data-nav="history"]').click()
+    expect(page.locator("#tHistory tr")).to_have_count(3)
+    for label in ("Без наблюдаемых ошибок", "Ошибки", "Недостаточно данных"):
+        expect(page.locator("#tHistory")).to_contain_text(label)
     page.locator('[data-nav="wallets"]').click()
     expect(page.locator("#exportHint")).to_contain_text("недоступен")
     expect(page.locator("#btnExportCsv")).to_be_disabled()
@@ -152,6 +163,10 @@ def check_miniapp(browser, scheme):
     expect(page.locator('[data-f="0"]')).to_have_attribute("aria-pressed", "true")
     page.locator('[data-act="build-cmd"]').click()
     expect(page.locator("#cmdPre")).to_have_text("fixture arc 200 0")
+    page.locator('[data-tab="history"]').click()
+    for label in ("Без наблюдаемых ошибок", "Ошибки", "Недостаточно данных"):
+        expect(page.locator("#screen table")).to_contain_text(label)
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     page.locator('[data-tab="danger"]').click()
     expect(page.locator("#screen")).to_contain_text("Экспорт отключён")
     expect(page.locator("[data-exp]")).to_have_count(0)

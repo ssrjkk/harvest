@@ -148,7 +148,9 @@
   color: var(--y2k-ink);
   font-weight: 700;
 }
+.tma-history-table { max-width: 100%; overflow-x: auto; }
 .tma table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.tma-history-table td:last-child { min-width: 9ch; }
 .tma th, .tma td { padding: 6px 4px; border-bottom: 1px solid var(--y2k-edge); text-align: left; }
 .tma th { background: #efead8; color: #090a0f; font-size: 11px; text-transform: uppercase; }
 .tma pre {

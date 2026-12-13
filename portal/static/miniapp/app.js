@@ -461,7 +461,7 @@
       var sp = spark(histRows.map(function (c) { return c.actions_ok || 0; }));
       screen.innerHTML = backRow() + '<div class="tma-card"><svg width="100%" height="36">' +
         "<text x='0' y='24' font-size='20' fill='currentColor'>" + esc(sp) + "</text></svg>" +
-        '<p>' + esc(tr("assessmentNote")) + '</p><table><tr><th>#</th><th>OK</th><th>err</th><th>wal</th><th>QA</th></tr>' + rows + "</table>" +
+        '<p>' + esc(tr("assessmentNote")) + '</p><div class="tma-history-table"><table><thead><tr><th scope="col">#</th><th scope="col">OK</th><th scope="col">err</th><th scope="col">wal</th><th scope="col">QA</th></tr></thead><tbody>' + rows + "</tbody></table></div>" +
         '<div class="tma-row"><button class="tma-btn" data-act="histcsv">CSV</button></div></div>';
     } catch (e) {
       if (sessionExpired || tab !== "history" || renderId !== dangerRender) return;
