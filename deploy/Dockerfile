@@ -2,7 +2,7 @@
 # Сборка: docker build -f deploy/Dockerfile -t harvest-portal:latest .
 # Python зафиксирован на 3.14 (код и ruff-target — py314, как в CI;
 # Dependabot-обновления мажора только после проверки зависимостей).
-FROM python:3.15-slim
+FROM python:3.14-slim
 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
@@ -18,8 +18,8 @@ ENV PYTHONUNBUFFERED=1 \
 WORKDIR /app
 
 # Зависимости отдельным слоем (кэшируется при правках кода).
-COPY requirements.txt requirements-portal.txt ./
-RUN pip install --no-cache-dir -r requirements.txt -r requirements-portal.txt
+COPY requirements.txt requirements-portal.txt requirements-lock.txt ./
+RUN pip install --no-cache-dir -c requirements-lock.txt -r requirements.txt -r requirements-portal.txt
 # Шрифты для PNG-карточки статуса (DejaVu: кириллица в карточке).
 RUN apt-get update && apt-get install -y --no-install-recommends fonts-dejavu-core \
     && rm -rf /var/lib/apt/lists/*
