@@ -84,7 +84,10 @@ migration only; avoid it for network-facing installations.
 
 The web API's decrypted wallet export is disabled by default. For a private,
 trusted installation only, explicitly set `PORTAL_ALLOW_SECRET_EXPORT=1` and
-use HTTPS. Open-access installations cannot use this endpoint.
+use HTTPS. Configure `PORTAL_PASSWORD_HASH` as above: every export requires
+re-entering that separate portal password in the JSON POST body. A legacy DB
+key or an authenticated session alone cannot export secrets. Password checks
+share the login rate limit. Open-access installations cannot use this endpoint.
 Telegram and Mini App secret export are separately disabled by default. Enable
 `PORTAL_ALLOW_TELEGRAM_SECRET_EXPORT=1` only for an isolated testnet installation,
 set `TELEGRAM_OWNER_ID` and include that owner in `TELEGRAM_ALLOW_IDS`. Other

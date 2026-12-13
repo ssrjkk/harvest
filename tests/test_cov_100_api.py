@@ -220,16 +220,17 @@ class ApiCov(unittest.IsolatedAsyncioTestCase):
         c = await self._client(cfg=_make_cfg(allow_secret_export=True))
         async with c:
             await self._authed(c)
-            r = await c.post("/api/wallets/export", json={"format": "json"})
+            c.server.app[api.KEY_CFG].password_hash = api.auth.make_password_hash("test-export-passphrase")
+            r = await c.post("/api/wallets/export", json={"format": "json", "password": "test-export-passphrase"})
             self.assertIn(r.status, (200, 403))
-            # битый body -> fmt=""
+            # Malformed body is rejected before any secret access.
             r2 = await c.post("/api/wallets/export", data="not-json", headers={"Content-Type": "application/json"})
-            self.assertIn(r2.status, (200, 400, 403, 500))
+            self.assertEqual(r2.status, 400)
             # без формата -> дефолт csv (POST с пустым dict)
-            r3 = await c.post("/api/wallets/export", json={})
+            r3 = await c.post("/api/wallets/export", json={"password": "test-export-passphrase"})
             self.assertIn(r3.status, (200, 403))
             # query-формат
-            r4 = await c.post("/api/wallets/export?format=json", json={})
+            r4 = await c.post("/api/wallets/export?format=json", json={"password": "test-export-passphrase"})
             self.assertIn(r4.status, (200, 403))
 
     async def test_groups_bad_color(self):

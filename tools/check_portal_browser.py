@@ -145,12 +145,17 @@ def check_portal(browser):
     expect(page.locator("#btnExportCsv")).to_be_enabled()
     page.locator("#btnExportCsv").click()
     expect(page.locator("#uiModal")).to_be_visible()
-    expect(page.locator("#uiModalField")).to_be_hidden()
+    expect(page.locator("#uiModalField")).to_be_visible()
+    expect(page.locator("#uiModalInput")).to_have_attribute("type", "password")
+    page.locator("#uiModalInput").fill("fixture-password")
     page.locator("#uiModalCancel").click()
+    expect(page.locator("#uiModalInput")).to_have_value("")
     expect(page.locator("#btnExportCsv")).to_be_enabled()
     assert "/api/wallets/export" not in writes
     page.locator("#btnExportCsv").click()
+    page.locator("#uiModalInput").fill("fixture-password")
     page.locator("#uiModalOk").click()
+    expect(page.locator("#uiModalInput")).to_have_value("")
     expect(page.locator("#exportHint")).to_contain_text("недоступен")
     expect(page.locator("#btnExportCsv")).to_be_disabled()
     assert writes.count("/api/wallets/export") == 1

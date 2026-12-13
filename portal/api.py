@@ -419,6 +419,7 @@ async def api_me(request: web.Request) -> web.Response:
             "google": cfg.google_enabled() and bool(cfg.google_allow_emails or cfg.open_access),
             "password": bool(cfg.password_login and (cfg.password_hash or cfg.master_key)),
             "secret_export": bool(user and cfg.allow_secret_export and not cfg.open_access
+                                  and cfg.password_hash
                                   and (_is_https(request) or cfg.allow_insecure_password)),
         }
     )
@@ -694,31 +695,46 @@ async def api_top_wallets(request: web.Request) -> web.Response:
 async def api_wallets_export(request: web.Request) -> web.Response:
     """Скачивание ВСЕХ кошельков с ключами (CSV/JSON).
 
-    Приватные ключи — самый чувствительный ресурс фермы: доступ только
-    авторизованным И по HTTPS (как мастер-ключ входа). Открытый текст ключей
-    поверх plain-HTTP запрещён, если dev-флаг не разрешил явно.
+    Требуется сессия, отдельный пароль портала и HTTPS. Legacy DB key
+    не принимается. Plain HTTP возможен только с явным локальным dev-флагом.
     """
     _require_user(request)
     cfg: PortalConfig = request.app[KEY_CFG]
-    if not cfg.allow_secret_export or cfg.open_access:
+    if not cfg.allow_secret_export or cfg.open_access or not cfg.password_hash:
         logger.warning("[AUDIT] wallets-export disabled ip=%s", logsafe(_client_ip(request)))
         return _json({"error": "Экспорт ключей отключён администратором"}, status=403)
     if not (_is_https(request) or cfg.allow_insecure_password):
         logger.warning("[AUDIT] wallets-export denied over HTTP ip=%s", logsafe(_client_ip(request)))
         return _json({"error": "Экспорт ключей доступен только по HTTPS"}, status=403)
     daemon: FarmDaemon = request.app[KEY_DAEMON]
-    fmt = request.query.get("format", "")
-    if not fmt and request.method == "POST":
-        try:
-            _body = await request.json()
-            if isinstance(_body, dict):
-                fmt = str(_body.get("format", ""))
-        except Exception:  # noqa: BLE001
-            fmt = ""
-    if not fmt:
-        fmt = "csv"
-    if fmt not in {"csv", "json"}:
+    # No legacy database key, query-string password or session-only export.
+    try:
+        body = await request.json()
+    except Exception:
+        return _json({"error": "Expected JSON body"}, status=400)
+    if not isinstance(body, dict):
+        return _json({"error": "Expected JSON body"}, status=400)
+    fmt = request.query.get("format", "") or body.get("format", "csv")
+    if not isinstance(fmt, str) or fmt not in {"csv", "json"}:
         return _json({"error": "format должен быть csv или json"}, status=400)
+    password = body.get("password")
+    if not isinstance(password, str) or not password or len(password) > _MAX_PASSWORD_LEN:
+        return _json({"error": "Требуется пароль портала", "code": "reauth_failed"}, status=403)
+    ip = _client_ip(request)
+    if not _login_allowed(ip) or not _login_allowed_global():
+        return _json({"error": "Слишком много попыток. Подождите 10 минут."}, status=429)
+    # Share the existing password KDF budget, including successful attempts.
+    _note_login_fail(ip)
+    _note_global_login_fail()
+    try:
+        verified = await asyncio.to_thread(auth.verify_password_hash, cfg.password_hash, password)
+    except ValueError:
+        verified = False
+    if not verified:
+        _audit(request, "wallets:export:reauth-failed")
+        return _json({"error": "Неверный пароль", "code": "reauth_failed"}, status=403)
+    # Logout can occur while the verifier is running.
+    _require_user(request)
     _audit(request, f"wallets:export:{fmt}")
     try:
         content, filename = await daemon.export_wallets(fmt)

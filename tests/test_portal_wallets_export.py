@@ -58,6 +58,7 @@ def _make_cfg(
         cfg.public_base_url = public_base_url
         cfg.allow_insecure_password = allow_insecure
         cfg.allow_secret_export = allow_secret_export
+        cfg.password_hash = auth.make_password_hash("test-export-passphrase")
         cfg.cookie_secure = cookie_secure
         cfg.password_login = True
         return cfg
@@ -284,7 +285,7 @@ class TestWalletsExportApi(PortalExportTestBase, unittest.IsolatedAsyncioTestCas
         client, app = await self._client(allow_secret_export=False)
         async with client:
             _authed(client, app)
-            resp = await client.post("/api/wallets/export?format=json")
+            resp = await client.post("/api/wallets/export?format=json", json={"password": "test-export-passphrase"})
             self.assertEqual(resp.status, 403)
             self.assertNotIn("private_key", await resp.text())
 
@@ -293,14 +294,14 @@ class TestWalletsExportApi(PortalExportTestBase, unittest.IsolatedAsyncioTestCas
         async with client:
             _authed(client, app)
             app[api.KEY_CFG].open_access = True
-            resp = await client.post("/api/wallets/export?format=json")
+            resp = await client.post("/api/wallets/export?format=json", json={"password": "test-export-passphrase"})
             self.assertEqual(resp.status, 403)
 
     async def test_export_csv_over_http_blocked_by_default(self):
         client, _app = await self._client(allow_insecure=False)
         async with client:
             _authed(client, _app)
-            resp = await client.post("/api/wallets/export?format=csv")
+            resp = await client.post("/api/wallets/export?format=csv", json={"password": "test-export-passphrase"})
             self.assertEqual(resp.status, 403)
 
     async def test_export_csv_over_https_allowed(self):
@@ -309,7 +310,8 @@ class TestWalletsExportApi(PortalExportTestBase, unittest.IsolatedAsyncioTestCas
             _authed(client, _app)
             cfg = _app[api.KEY_CFG]
             cfg.trust_proxy = True
-            resp = await client.post("/api/wallets/export?format=csv", headers={"X-Forwarded-Proto": "https"})
+            resp = await client.post("/api/wallets/export?format=csv", headers={"X-Forwarded-Proto": "https"},
+                                     json={"password": "test-export-passphrase"})
             self.assertEqual(resp.status, 200)
             self.assertEqual(resp.headers["Content-Type"], "text/csv; charset=utf-8")
             self.assertIn("attachment", resp.headers["Content-Disposition"])
@@ -321,7 +323,7 @@ class TestWalletsExportApi(PortalExportTestBase, unittest.IsolatedAsyncioTestCas
         client, _app = await self._client()
         async with client:
             _authed(client, _app)
-            resp = await client.post("/api/wallets/export?format=json")
+            resp = await client.post("/api/wallets/export?format=json", json={"password": "test-export-passphrase"})
             self.assertEqual(resp.status, 200)
             self.assertTrue(resp.headers["Content-Type"].startswith("application/json"))
             data = await resp.json()
@@ -331,14 +333,49 @@ class TestWalletsExportApi(PortalExportTestBase, unittest.IsolatedAsyncioTestCas
         client, _app = await self._client()
         async with client:
             _authed(client, _app)
-            resp = await client.post("/api/wallets/export?format=xml")
+            resp = await client.post("/api/wallets/export?format=xml", json={"password": "test-export-passphrase"})
             self.assertEqual(resp.status, 400)
+
+    async def test_export_requires_separate_verifier(self):
+        client, app = await self._client()
+        async with client:
+            _authed(client, app)
+            app[api.KEY_CFG].password_hash = ""
+            self.assertFalse((await (await client.get("/api/me")).json())["secret_export"])
+            response = await client.post("/api/wallets/export", json={"password": "k" * 64})
+            self.assertEqual(response.status, 403)
+
+    async def test_step_up_denies_missing_wrong_and_rate_limited_passwords(self):
+        daemon = _ExportDaemon()
+        daemon.export_wallets = mock.AsyncMock()
+        client, app = await self._client(daemon=daemon)
+        async with client:
+            _authed(client, app)
+            for payload in ({}, {"password": 1}, {"password": "x" * 513}):
+                r = await client.post("/api/wallets/export", json=payload)
+                self.assertEqual(r.status, 403)
+            for _ in range(5):
+                r = await client.post("/api/wallets/export", json={"password": "wrong"})
+                self.assertEqual(r.status, 403)
+                self.assertEqual((await r.json())["code"], "reauth_failed")
+            r = await client.post("/api/wallets/export", json={"password": "test-export-passphrase"})
+            self.assertEqual(r.status, 429)
+            daemon.export_wallets.assert_not_awaited()
+
+    async def test_malformed_json_and_surrogate_password(self):
+        client, app = await self._client()
+        async with client:
+            _authed(client, app)
+            r = await client.post("/api/wallets/export", data="invalid", headers={"Content-Type": "application/json"})
+            self.assertEqual(r.status, 400)
+            self.assertEqual((await client.post("/api/wallets/export", json=[])).status, 400)
+            self.assertEqual((await client.post("/api/wallets/export", json={"password": "\\ud800"})).status, 403)
 
     async def test_export_without_db_returns_503(self):
         client, _app = await self._client(daemon=_RaiseDaemon())
         async with client:
             _authed(client, _app)
-            resp = await client.post("/api/wallets/export?format=csv")
+            resp = await client.post("/api/wallets/export?format=csv", json={"password": "test-export-passphrase"})
             self.assertEqual(resp.status, 503)
 
 

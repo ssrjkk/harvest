@@ -114,7 +114,9 @@ python -m portal                # aiohttp + API + Telegram-бот (env-конф�
 Веб-дашборд и Telegram-бот: мониторинг метрик (циклы, действия, ошибки,
 health, количество кошельков), старт/стоп/пауза фермы, история циклов,
 топ кошельков. Экспорт секретов (CSV/JSON) **по умолчанию выключен**.
-Веб-экспорт требует `PORTAL_ALLOW_SECRET_EXPORT=1` и HTTPS, Telegram/Mini App —
+Веб-экспорт требует `PORTAL_ALLOW_SECRET_EXPORT=1`, HTTPS и `PORTAL_PASSWORD_HASH`.
+Каждое скачивание требует повторного ввода отдельного пароля портала;
+legacy-ключ БД не принимается. Telegram/Mini App требуют
 отдельного `PORTAL_ALLOW_TELEGRAM_SECRET_EXPORT=1` и владельца в allowlist.
 Не включайте экспорт на общедоступном стенде.
 Бот также умеет `/cmd` (готовая команда), `/cfg` (готовый YAML файлом),

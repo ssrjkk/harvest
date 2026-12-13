@@ -620,8 +620,8 @@ function updateExportControls(allowed) {
     $(id).disabled = !exportAllowed || exportBusy;
   }
   $("exportHint").textContent = exportAllowed
-    ? "CSV/JSON содержат секреты тестовых кошельков. Храните файл локально и безопасно."
-    : "Экспорт ключей недоступен: требуется явное разрешение администратора и защищённое соединение.";
+    ? "CSV/JSON содержат секреты тестовых кошельков. Для каждого скачивания требуется пароль портала."
+    : "Экспорт ключей недоступен: требуется разрешение администратора, отдельный пароль портала и защищённое соединение.";
 }
 async function exportWallets(fmt) {
   if (!exportAllowed || exportBusy) return;
@@ -630,16 +630,24 @@ async function exportWallets(fmt) {
   // Только POST: GET-экспорт убран с сервера — top-level навигация
   // несла бы SameSite=Lax куку (drive-by download ключей).
   try {
-    if (!await uiConfirm("Экспорт ключей", "Файл содержит приватные ключи тестовых кошельков. Продолжить?", "Скачать")) return;
-    const r = await fetch("/api/wallets/export?format=" + encodeURIComponent(fmt), {
-      method: "POST",
-      credentials: "same-origin",
+    const confirmation = await uiDialog({ title: "Экспорт ключей",
+      text: "Файл содержит приватные ключи тестовых кошельков. Храните его локально.",
+      input: {label: "Пароль портала", type: "password"}, okText: "Скачать" });
+    if (!confirmation.ok || !confirmation.value) return;
+    const body = JSON.stringify({format: fmt, password: confirmation.value});
+    confirmation.value = "";
+    const r = await fetch("/api/wallets/export", {
+      method: "POST", credentials: "same-origin",
+      headers: {"Content-Type": "application/json"}, body,
     });
     if (!r.ok) {
-      if (r.status === 403) updateExportControls(false);
       if (r.status === 401) { location.href = "/login"; return; }
       const body = await r.json().catch(() => ({}));
+      if (r.status === 403 && body.code !== "reauth_failed") updateExportControls(false);
       throw new Error(body.error || ("HTTP " + r.status));
+    }
+    if (!/^attachment(?:;|$)/i.test(r.headers.get("Content-Disposition") || "")) {
+      throw new Error("Сервер не вернул файл");
     }
     const blob = await r.blob();
     const a = document.createElement("a");
@@ -734,6 +742,9 @@ function _modalWire() {
 function _modalClose(ok) {
   const input = $("uiModalInput");
   const res = { ok, value: input && !input.hidden ? input.value : "" };
+  input.value = "";
+  input.type = "text";
+  input.autocomplete = "off";
   const done = _modalResolve;
   _modalResolve = null;
   $("uiModal").hidden = true;
@@ -754,6 +765,8 @@ function uiDialog({ title, text = "", input = null, okText = "OK" }) {
     fw.hidden = false;
     inp.hidden = false;
     $("uiModalLabel").textContent = input.label || "";
+    inp.type = input.type === "password" ? "password" : "text";
+    inp.autocomplete = input.type === "password" ? "current-password" : "off";
     inp.value = input.value || "";
     inp.placeholder = input.placeholder || "";
   } else {
