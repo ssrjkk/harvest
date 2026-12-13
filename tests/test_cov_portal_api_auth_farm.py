@@ -678,7 +678,8 @@ class TestGoogleExchange(unittest.IsolatedAsyncioTestCase):
 
     async def test_google_exchange_success(self):
         token = _google_id_token("gid", email="u@x.com", nonce="nonce1")
-        with self._profile(200, {"id_token": token}):
+        with self._profile(200, {"id_token": token}), \
+                mock.patch.object(auth, "_google_signature_valid", new=mock.AsyncMock(return_value=True)):
             profile = await auth.google_exchange(
                 "code1", "gid", "sec", "https://x/cb", code_verifier="ver1", nonce="nonce1"
             )
@@ -687,9 +688,16 @@ class TestGoogleExchange(unittest.IsolatedAsyncioTestCase):
 
     async def test_google_exchange_success_without_verifier(self):
         token = _google_id_token("gid", email="u@x.com")
-        with self._profile(200, {"id_token": token}):
+        with self._profile(200, {"id_token": token}), \
+                mock.patch.object(auth, "_google_signature_valid", new=mock.AsyncMock(return_value=True)):
             profile = await auth.google_exchange("code1", "gid", "sec", "https://x/cb")
         self.assertEqual(profile["email"], "u@x.com")
+
+    async def test_google_exchange_rejects_unverified_signature(self):
+        token = _google_id_token("gid")
+        with self._profile(200, {"id_token": token}), \
+                mock.patch.object(auth, "_google_signature_valid", new=mock.AsyncMock(return_value=False)):
+            self.assertIsNone(await auth.google_exchange("c", "gid", "sec", "https://x/cb"))
 
     async def test_google_exchange_http_error(self):
         with self._profile(400, None):

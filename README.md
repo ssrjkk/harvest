@@ -93,6 +93,10 @@ Mini App export confirmations expire after five minutes, are single-use and
 are invalidated by a portal process restart. The portal is a single-process
 service; multi-worker operation would require a shared confirmation store.
 
+Google OAuth validates ID-token claims and its RS256 signature against Google's
+fixed HTTPS JWKS endpoint. Missing keys or an unavailable endpoint deny login;
+no unsigned fallback is used.
+
 ## Read-only RPC smoke check
 
 ```bash

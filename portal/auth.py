@@ -17,6 +17,8 @@ import time
 from urllib.parse import parse_qsl
 
 import aiohttp
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
 _SESSION_TTL = 7 * 24 * 3600
 
@@ -28,6 +30,9 @@ WS_TICKET_TTL = 60
 # Провайдеры id_token Google (защита от подмены issuer).
 _GOOGLE_ISS = {"https://accounts.google.com", "accounts.google.com"}
 _ID_TOKEN_LEEWAY = 60
+_GOOGLE_JWKS_URL = "https://www.googleapis.com/oauth2/v3/certs"
+_MAX_JWKS_BYTES = 128 * 1024
+_MAX_ID_TOKEN_BYTES = 16 * 1024
 
 # Допуск часового скоса для auth_date из будущего (Mini App, п.1 ТЗ этапа 3).
 _TMA_FUTURE_LEEWAY = 60
@@ -52,8 +57,8 @@ def _parse_id_token(id_token: str, expected_aud: str, expected_nonce: str = "") 
 
     Проверки: формат JWT, aud == наш client_id, iss == Google, exp/nbf/iat в
     пределах допуска. Если в запрос авторизации был передан nonce — должен
-    вернуться в id_token (иначе token переигран). Без криптоподписи (токен
-    приходит напрямую от Google по TLS).
+    вернуться в id_token (иначе token переигран). Это только проверка claims;
+    google_exchange отдельно обязательно проверяет криптографическую подпись.
     """
     if not id_token:
         return None
@@ -86,6 +91,67 @@ def _parse_id_token(id_token: str, expected_aud: str, expected_nonce: str = "") 
     if payload.get("email_verified") is not True:
         return None
     return payload
+
+
+def _strict_b64url(value: str) -> bytes:
+    if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9_-]+", value):
+        raise ValueError("Invalid JWT segment")
+    result = _unb64url(value)
+    if _b64url(result) != value:
+        raise ValueError("Non-canonical JWT segment")
+    return result
+
+
+def _verify_google_signature(token: str, jwks: object) -> bool:
+    """Accept only a unique Google RSA signing key and an RS256 signature."""
+    try:
+        if len(token) > _MAX_ID_TOKEN_BYTES:
+            return False
+        header, claims, signature = token.split(".")
+        metadata = json.loads(_strict_b64url(header))
+        if (not isinstance(metadata, dict) or metadata.get("alg") != "RS256"
+                or "crit" in metadata or metadata.get("b64", True) is not True):
+            return False
+        kid = metadata.get("kid")
+        if not isinstance(kid, str) or not kid:
+            return False
+        if not isinstance(jwks, dict) or not isinstance(jwks.get("keys"), list):
+            return False
+        keys = [key for key in jwks["keys"] if isinstance(key, dict) and key.get("kid") == kid]
+        if len(keys) != 1:
+            return False
+        key = keys[0]
+        if key.get("kty") != "RSA" or key.get("alg") != "RS256" or key.get("use") != "sig":
+            return False
+        n = int.from_bytes(_strict_b64url(key["n"]), "big")
+        e = int.from_bytes(_strict_b64url(key["e"]), "big")
+        if not 2048 <= n.bit_length() <= 4096 or e != 65537:
+            return False
+        _strict_b64url(claims)
+        public_key = rsa.RSAPublicNumbers(e, n).public_key()
+        public_key.verify(_strict_b64url(signature), f"{header}.{claims}".encode("ascii"),
+                          padding.PKCS1v15(), hashes.SHA256())
+        return True
+    except Exception:  # malformed key, token or invalid signature; fail closed
+        return False
+
+
+async def _google_signature_valid(token: str, timeout_s: float) -> bool:
+    # Fetch only the pinned HTTPS endpoint; never follow a URL from a token.
+    try:
+        timeout = aiohttp.ClientTimeout(total=min(10.0, max(1.0, timeout_s)))
+        async with aiohttp.ClientSession(timeout=timeout) as session:
+            async with session.get(_GOOGLE_JWKS_URL, allow_redirects=False) as resp:
+                if resp.status != 200:
+                    return False
+                body = bytearray()
+                async for chunk in resp.content.iter_chunked(16384):
+                    body.extend(chunk)
+                    if len(body) > _MAX_JWKS_BYTES:
+                        return False
+        return _verify_google_signature(token, json.loads(body))
+    except Exception:
+        return False
 
 
 def sign_token(secret: str, sub: str, name: str = "", ttl: int = _SESSION_TTL) -> str:
@@ -267,7 +333,7 @@ async def google_exchange(
     async def _post():
         timeout = aiohttp.ClientTimeout(total=max(1.0, timeout_s))
         async with aiohttp.ClientSession(timeout=timeout) as session:
-            async with session.post(token_url, data=data) as resp:
+            async with session.post(token_url, data=data, allow_redirects=False) as resp:
                 if resp.status != 200:
                     return None
                 return await resp.json()
@@ -279,13 +345,15 @@ async def google_exchange(
     if not isinstance(tokens, dict) or not tokens:
         return None
     id_token = tokens.get("id_token")
-    if not isinstance(id_token, str) or not id_token:
+    if not isinstance(id_token, str) or not id_token or len(id_token) > _MAX_ID_TOKEN_BYTES:
         return None
     payload = _parse_id_token(id_token, client_id, expected_nonce=nonce)
     if payload is None:
         return None
     email, name, sub = payload.get("email"), payload.get("name", ""), payload.get("sub")
     if not all(isinstance(value, str) for value in (email, name, sub)) or not email or not sub:
+        return None
+    if not await _google_signature_valid(id_token, timeout_s):
         return None
     return {"email": email.lower(), "name": name, "sub": sub}
 
