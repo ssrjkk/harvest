@@ -219,3 +219,14 @@ python tools/run_rpc_scenario.py --config config_arc.yaml
 pass, 1 — fail, 2 — blocked/inconclusive. Кошельки и транзакции не используются;
 заглушки и неизвестные chain ID блокируются. Это не проверка контрактов,
 нагрузки или длительной стабильности сети.
+
+Локальный архив QA (отдельная SQLite БД, не база кошельков):
+
+```bash
+python tools/run_rpc_scenario.py --config config_arc.yaml --store qa-runs.db
+python tools/run_rpc_scenario.py --history --store qa-runs.db --limit 20
+```
+
+Архив создаётся только по запросу, хранит завершённые результаты без перезаписи
+ID, не публикуется. История ограничена 100 записями за запрос. Код выхода 3 —
+ошибка архива; сформированный отчёт остаётся в stdout. Автоочистки пока нет.

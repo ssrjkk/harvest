@@ -10,8 +10,10 @@ import argparse
 import asyncio
 import json
 import sys
+from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import urlsplit
+from uuid import uuid4
 
 import aiohttp
 import yaml
@@ -19,6 +21,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from core.run_store import MAX_HISTORY, recent_runs, save_run  # noqa: E402
 from core.scenario import run_rpc_smoke  # noqa: E402
 
 MAX_RESPONSE = 1024 * 1024
@@ -55,9 +58,23 @@ async def execute(config: dict, timeout_s: float) -> dict:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--config", required=True, type=Path)
+    action = parser.add_mutually_exclusive_group(required=True)
+    action.add_argument("--config", type=Path)
+    action.add_argument("--history", action="store_true")
+    parser.add_argument("--store", type=Path, help="Separate local QA SQLite archive")
+    parser.add_argument("--limit", type=int, default=20, help="History size, 1–100")
     parser.add_argument("--timeout", type=float, default=8.0)
     args = parser.parse_args()
+    if not 1 <= args.limit <= MAX_HISTORY:
+        parser.error("--limit must be in [1, 100]")
+    if args.history:
+        try:
+            reports = recent_runs(args.store or Path("qa-runs.db"), args.limit)
+        except Exception:
+            print("QA archive read failed", file=sys.stderr)
+            return 3
+        print(json.dumps({"schema_version": 1, "runs": reports}, ensure_ascii=False, indent=2))
+        return 0
     if not 0 < args.timeout <= 60:
         parser.error("--timeout must be in (0, 60]")
     try:
@@ -65,10 +82,16 @@ def main() -> int:
         report = asyncio.run(execute(config, args.timeout))
     except Exception:
         # Do not echo config paths, RPC URLs, credentials or remote error bodies.
-        print(json.dumps({"schema_version": 1, "scenario": "rpc-smoke-v1",
-                          "status": "blocked", "reason": "invalid_config_or_transport"}))
-        return 2
+        report = {"schema_version": 1, "scenario": "rpc-smoke-v1", "run_id": str(uuid4()),
+                  "started_at": datetime.now(UTC).isoformat(), "steps": [],
+                  "status": "blocked", "reason": "invalid_config_or_transport"}
     print(json.dumps(report, ensure_ascii=False, indent=2))
+    if args.store is not None:
+        try:
+            save_run(args.store, report)
+        except Exception:
+            print("QA archive write failed; report is available on stdout", file=sys.stderr)
+            return 3
     return {"pass": 0, "fail": 1, "inconclusive": 2, "blocked": 2}[report["status"]]
 
 

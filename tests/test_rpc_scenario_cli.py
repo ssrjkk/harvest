@@ -83,3 +83,35 @@ def test_unapproved_chain_no_http_requests():
     report, session = run_with_responses([], {"network": {"chain_id": 1, "rpc_url": "https://rpc.example"}})
     assert report["status"] == "blocked"
     session.post.assert_not_called()
+
+
+def test_cli_archive_and_history(tmp_path, monkeypatch, capsys):
+    config = tmp_path / "config.yaml"
+    config.write_text("network: {}")
+    store = tmp_path / "qa-runs.db"
+    monkeypatch.setattr("sys.argv", ["rpc", "--config", str(config), "--store", str(store)])
+    assert cli.main() == 2
+    blocked = json.loads(capsys.readouterr().out)
+    assert blocked["status"] == "blocked"
+    assert blocked["run_id"]
+    monkeypatch.setattr("sys.argv", ["rpc", "--history", "--store", str(store), "--limit", "1"])
+    assert cli.main() == 0
+    assert json.loads(capsys.readouterr().out)["runs"] == [blocked]
+
+
+def test_cli_storage_error_does_not_hide_report(tmp_path, monkeypatch, capsys):
+    store = tmp_path / "missing-parent" / "qa-runs.db"
+    monkeypatch.setattr("sys.argv", ["rpc", "--config", str(tmp_path / "absent"), "--store", str(store)])
+    assert cli.main() == 3
+    output = capsys.readouterr()
+    assert json.loads(output.out)["status"] == "blocked"
+    assert "write failed" in output.err
+    assert str(store) not in output.err
+
+
+def test_cli_corrupt_history_is_not_empty(tmp_path, monkeypatch, capsys):
+    store = tmp_path / "qa-runs.db"
+    store.write_text("not a database")
+    monkeypatch.setattr("sys.argv", ["rpc", "--history", "--store", str(store)])
+    assert cli.main() == 3
+    assert "read failed" in capsys.readouterr().err

@@ -104,6 +104,19 @@ means pass, 1 means a failed assertion, and 2 means blocked or inconclusive.
 It does not send transactions, access wallets or prove long-term chain health.
 Only approved testnet IDs are accepted; the Flop placeholder is blocked.
 
+To keep a local history (use a separate QA archive, never a wallet database):
+
+```bash
+python tools/run_rpc_scenario.py --config config_arc.yaml --store qa-runs.db
+python tools/run_rpc_scenario.py --history --store qa-runs.db --limit 20
+```
+
+All completed verdicts, including blocked configuration attempts, can be stored.
+The archive is opt-in, preserves run IDs without overwriting, and is not published.
+History reads are bounded to 100 reports. Exit 3 signals an archive I/O error;
+a generated run report remains on stdout even if storage fails. No automatic
+retention or web access is implemented yet.
+
 ## Checks
 
 ```bash
