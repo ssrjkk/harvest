@@ -991,6 +991,50 @@ class TestMetricsEndpoint(PortalApiTest, unittest.IsolatedAsyncioTestCase):
             self.assertEqual(body, {"metrics": [{"id": 1, "actions": 3, "errors": 0}]})
 
 
+class TestQaArchive(PortalApiTest, unittest.IsolatedAsyncioTestCase):
+    async def test_auth_disabled_and_open_access(self):
+        client, app = await self._client()
+        async with client:
+            cfg = app[api.KEY_CFG]
+            cfg.qa_archive_path = ""
+            self.assertEqual((await client.get("/api/qa/runs")).status, 401)
+            await client.post("/api/login/password", json={"password": "k" * 64})
+            body = await (await client.get("/api/qa/runs")).json()
+            self.assertEqual(body, {"enabled": False, "runs": []})
+            cfg.qa_archive_path = str(Path(self._td.name) / "qa.db")
+            cfg.open_access = True
+            body = await (await client.get("/api/qa/runs")).json()
+            self.assertEqual(body, {"enabled": False, "runs": []})
+
+    async def test_read_only_history_and_errors(self):
+        from uuid import uuid4
+
+        from core.run_store import save_run
+
+        client, app = await self._client()
+        async with client:
+            await client.post("/api/login/password", json={"password": "k" * 64})
+            path = Path(self._td.name) / "qa.db"
+            cfg = app[api.KEY_CFG]
+            cfg.qa_archive_path = str(path)
+            response = await client.get("/api/qa/runs")
+            self.assertEqual(await response.json(), {"enabled": True, "runs": []})
+            self.assertFalse(path.exists())
+            for limit in ("abc", "0", "101"):
+                self.assertEqual((await client.get("/api/qa/runs?limit=" + limit)).status, 400)
+            report = {"schema_version": 1, "run_id": str(uuid4()), "status": "pass", "steps": []}
+            save_run(path, report)
+            before = path.read_bytes()
+            response = await client.get("/api/qa/runs?limit=1&path=ignored")
+            self.assertEqual(await response.json(), {"enabled": True, "runs": [report]})
+            self.assertEqual(response.headers["Cache-Control"], "no-store")
+            self.assertEqual(path.read_bytes(), before)
+            path.write_text("invalid archive")
+            response = await client.get("/api/qa/runs")
+            self.assertEqual(response.status, 503)
+            self.assertEqual(await response.json(), {"error": "QA archive unavailable"})
+
+
 class TestGroupsEndpoints(PortalApiTest, unittest.IsolatedAsyncioTestCase):
     """CRUD групп кошельков: валидация тела, конфликт имени, привязка адресов."""
 

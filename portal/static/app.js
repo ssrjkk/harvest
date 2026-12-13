@@ -63,6 +63,7 @@ function nav(name) {
   document.querySelectorAll(".section").forEach(s =>
     s.classList.toggle("active", s.id === "sec-" + name));
   _closeSidebar();
+  if (name === "history") loadQaRuns();
   if (name === "scheduler") loadScheduler();
   if (name === "groups") loadGroups();
   if (name === "rpc") loadRpcHealth();
@@ -344,6 +345,42 @@ function hexA(hex, a) {
 }
 
 /* ── TABLES ─────────────────────────────────────────────────── */
+let qaLoading = false;
+async function loadQaRuns() {
+  if (qaLoading) return;
+  qaLoading = true;
+  const hint = $("qaArchiveHint"), rows = $("tQaRuns"), button = $("btnQaRefresh");
+  button.disabled = true;
+  hint.textContent = "Загрузка архива…";
+  try {
+    const data = await j("/api/qa/runs?limit=20");
+    if (data.enabled !== true) {
+      hint.textContent = "Архив QA отключён администратором.";
+      rows.textContent = "";
+      return;
+    }
+    const runs = Array.isArray(data.runs) ? data.runs : [];
+    const badges = {pass: "badge-ok", fail: "badge-warn", blocked: "", inconclusive: "badge-info"};
+    rows.innerHTML = runs.map(run => {
+      const status = Object.hasOwn(badges, run.status) ? run.status : "unknown";
+      const steps = Array.isArray(run.steps) ? run.steps : [];
+      const evidence = steps.map(s => `<li><b>${esc(s.step)}</b> · ${esc(s.status)} ·
+        ${esc(s.reason)} · ${esc(s.duration_ms)} ms<pre>${esc(JSON.stringify(s.evidence || {}))}</pre></li>`).join("");
+      return `<tr><td><b>${esc(run.scenario)}</b><br><span class="mono">${esc(run.run_id)}</span></td>
+        <td><span class="badge ${badges[status] || ""}">${esc(status.toUpperCase())}</span></td>
+        <td class="num">${esc(run.expected_chain_id ?? "—")}</td>
+        <td>${esc(run.started_at || "—")}<br>${esc(run.duration_ms ?? "—")} ms</td>
+        <td><details><summary>Шагов: ${steps.length}</summary><ul>${evidence}</ul></details></td></tr>`;
+    }).join("");
+    hint.textContent = runs.length ? "Последние " + runs.length + " сохранённых прогонов." : "Сохранённых прогонов пока нет.";
+  } catch (e) {
+    rows.textContent = "";
+    if (e.message !== "unauth") hint.textContent = "Архив недоступен. Повторите загрузку.";
+  } finally {
+    qaLoading = false;
+    button.disabled = false;
+  }
+}
 async function loadHistory() {
   try {
     const d = await j("/api/cycle-history");
@@ -998,6 +1035,7 @@ async function init() {
 
   if ($("btnGroupAdd")) $("btnGroupAdd").onclick = addGroup;
 
+  if ($("btnQaRefresh")) $("btnQaRefresh").onclick = loadQaRuns;
   if ($("btnRpcRefresh")) $("btnRpcRefresh").onclick = loadRpcHealth;
 
   if ($("btnSaveAlerts")) $("btnSaveAlerts").onclick = saveBalanceAlerts;

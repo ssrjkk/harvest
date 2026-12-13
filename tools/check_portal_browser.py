@@ -45,6 +45,16 @@ def fixture(context, flags, writes):
                         "lang": "ru", "mode": "novice", "secret_export": flags["allowed"],
                         "running": False,
                     })
+            elif path == "/api/qa/runs":
+                if flags.get("qa_error"):
+                    route.fulfill(status=503, json={"error": "unavailable"})
+                else:
+                    route.fulfill(json={"enabled": True, "runs": [{
+                        "run_id": "fixture-run", "scenario": "rpc-smoke-v1", "status": "pass",
+                        "expected_chain_id": 46630, "duration_ms": 12,
+                        "steps": [{"step": "chain_identity", "status": "pass", "reason": "chain_identity",
+                                   "duration_ms": 3, "evidence": {"observed_chain_id": 46630}}],
+                    }]})
             elif path in ("/api/miniapp/history", "/api/cycle-history"):
                 statuses = ("no_observed_errors", "issues_observed", "insufficient_data")
                 route.fulfill(json={"history": [
@@ -94,6 +104,16 @@ def check_portal(browser):
     page.goto(BASE)
     page.locator('[data-nav="history"]').click()
     expect(page.locator("#tHistory tr")).to_have_count(3)
+    expect(page.locator("#tQaRuns")).to_contain_text("PASS")
+    page.locator("#tQaRuns summary").click()
+    expect(page.locator("#tQaRuns pre")).to_contain_text("observed_chain_id")
+    flags["qa_error"] = True
+    page.locator("#btnQaRefresh").click()
+    expect(page.locator("#qaArchiveHint")).to_contain_text("Архив недоступен")
+    expect(page.locator("#tQaRuns tr")).to_have_count(0)
+    flags["qa_error"] = False
+    page.locator("#btnQaRefresh").click()
+    expect(page.locator("#tQaRuns")).to_contain_text("PASS")
     for label in ("Без наблюдаемых ошибок", "Ошибки", "Недостаточно данных"):
         expect(page.locator("#tHistory")).to_contain_text(label)
     page.locator('[data-nav="wallets"]').click()

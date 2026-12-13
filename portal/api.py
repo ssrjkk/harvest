@@ -20,6 +20,7 @@ from pathlib import Path
 from aiohttp import web
 
 from core.logger import logsafe
+from core.run_store import MAX_HISTORY, recent_runs
 from core.verdict import assessed_history
 from portal import auth, bot_health
 from portal.config import PortalConfig, load_links
@@ -642,6 +643,26 @@ async def api_cycle_history(request: web.Request) -> web.Response:
     _require_user(request)
     daemon: FarmDaemon = request.app[KEY_DAEMON]
     return _json({"history": assessed_history(await daemon.cycle_history())})
+
+
+async def api_qa_runs(request: web.Request) -> web.Response:
+    """Read a locally configured QA archive; never accept paths from clients."""
+    _require_user(request)
+    cfg = request.app[KEY_CFG]
+    if cfg.open_access or not cfg.qa_archive_path:
+        return _json({"enabled": False, "runs": []})
+    try:
+        limit = int(request.query.get("limit", "20"))
+    except (TypeError, ValueError):
+        return _json({"error": "limit must be 1-100"}, status=400)
+    if not 1 <= limit <= MAX_HISTORY:
+        return _json({"error": "limit must be 1-100"}, status=400)
+    try:
+        runs = await asyncio.to_thread(recent_runs, Path(cfg.qa_archive_path), limit)
+        return _json({"enabled": True, "runs": runs})
+    except Exception:
+        logger.warning("QA archive unavailable")
+        return _json({"error": "QA archive unavailable"}, status=503)
 
 
 async def api_guard(request: web.Request) -> web.Response:
@@ -1305,6 +1326,7 @@ def create_app(cfg: PortalConfig, daemon: FarmDaemon, shield: Shield | None = No
     app.router.add_get("/api/networks", api_networks)
     app.router.add_post("/api/farm/network/{name}/{action}", api_network_farm)
     app.router.add_get("/api/cycle-history", api_cycle_history)
+    app.router.add_get("/api/qa/runs", api_qa_runs)
     app.router.add_get("/api/metrics", api_metrics)
     app.router.add_get("/api/guard", api_guard)
     app.router.add_get("/api/top-wallets", api_top_wallets)

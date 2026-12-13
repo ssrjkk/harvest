@@ -122,6 +122,7 @@ class PortalConfig:
         self.port: int = int(os.environ.get("PORTAL_PORT", "8080"))
         self.secret: str = _resolve_secret()
         self.db_path: str = os.environ.get("PORTAL_DB", "farming_state.db")
+        self.qa_archive_path: str = os.environ.get("PORTAL_QA_ARCHIVE", "").strip()
         self.farm_config: str = os.environ.get("PORTAL_FARM_CONFIG", "config.yaml")
         self.links_path: str = os.environ.get("PORTAL_LINKS", "portal/links.json")
         self.public_base_url: str = os.environ.get("PORTAL_BASE_URL", "").rstrip("/")

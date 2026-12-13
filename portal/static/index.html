@@ -276,6 +276,22 @@
           <section class="section" id="sec-history">
             <div class="panel">
               <div class="panel-header">
+                <span class="panel-title">QA · архив сценариев</span>
+                <button class="btn btn-ghost btn-sm" id="btnQaRefresh">Обновить</button>
+              </div>
+              <div class="panel-body padded">
+                <p id="qaArchiveHint" role="status">История загружается при открытии раздела.</p>
+                <div class="table-wrap">
+                  <table>
+                    <thead><tr><th scope="col">Прогон / сценарий</th><th scope="col">Вердикт</th>
+                    <th scope="col">Сеть</th><th scope="col">Время</th><th scope="col">Шаги</th></tr></thead>
+                    <tbody id="tQaRuns"></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+            <div class="panel">
+              <div class="panel-header">
                 <span class="panel-title">История циклов · наблюдения QA</span>
               </div>
               <div class="panel-body">
