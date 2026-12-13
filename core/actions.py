@@ -72,27 +72,11 @@ def _fake_tx_hash() -> str:
 
 
 def _normalize_action(action_conf: dict) -> dict:
-    """Возвращает действие, гарантированно пригодное для выполнения.
-
-    Контрактное действие без настроенного адреса контракта (0x0... или пусто)
-    не может быть отправлено. Вместо того чтобы при каждом выборе сваливаться в
-    жёстко зашитые 0.0001..0.0005, заменяем его на transfer, сохраняя заданные
-    в конфиге min/max_amount (если были) — поведение предсказуемо и без сюрпризов.
-    """
+    """Preserve the configured action; warn about non-executable contracts."""
     atype = action_conf.get("type", "")
-    if atype not in CONTRACT_ACTIONS:
-        return action_conf
-    if _is_valid_contract(action_conf.get("contract", "")):
-        return action_conf
-    logger.warning(
-        f"Действие {atype}: адрес контракта не задан (0x0...), заменено на transfer. Заполните contract в config.yaml."
-    )
-    return {
-        "type": "transfer",
-        "target": "random_wallet",
-        "min_amount": action_conf.get("min_amount", 0.0001),
-        "max_amount": action_conf.get("max_amount", 0.001),
-    }
+    if atype in CONTRACT_ACTIONS and not _is_valid_contract(action_conf.get("contract", "")):
+        logger.warning("Действие %s: неверный адрес контракта; действие будет пропущено", atype)
+    return action_conf
 
 
 def _adaptive_scores(weights: list[float], outcomes: list[list[bool]]) -> list[float]:
@@ -132,9 +116,7 @@ class ActionExecutor:
     ) -> None:
         self.network = network
         self.vibevibe = vibevibe
-        # Конфиг действий нормализуем один раз при старте: действия с заглушкой
-        # контракта превращаются в transfer, чтобы _pick_action не выбирал
-        # заведомо нерабочие варианты и не спотыкался на fallback каждый раз.
+        # Preserve action types and warn about incomplete contract configuration.
         self.actions_conf = [_normalize_action(a) for a in (config.get("actions") or [])]
         # Валидация диапазонов сумм при старте: random.uniform молча инвертирует
         # min>max, порождая суммы вопреки ожиданиям оператора.
@@ -454,14 +436,9 @@ class ActionExecutor:
             return max(amount, 1e-9)
 
         if atype in CONTRACT_ACTIONS and not self._has_valid_contract(action_conf):
-            logger.debug(f"{atype} нет адреса контракта, fallback на transfer для {my_addr[:10]}")
-            atype = "transfer"
-            action_conf = {
-                "type": "transfer",
-                "target": "random_wallet",
-                "min_amount": 0.0001,
-                "max_amount": 0.0005,
-            }
+            logger.warning("%s: invalid contract; action refused", atype)
+            self._record_type(idx, False)
+            return False
 
         ok = False
         if atype == "transfer":

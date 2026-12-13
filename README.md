@@ -47,6 +47,8 @@ python auto.py --doctor
 
 Use `config.example.yaml` as the base for a network configuration. The repository
 also contains network-specific configs and a transfer-only preset.
+Contract actions with invalid or placeholder addresses are refused, never silently
+replaced by transfers. Configure valid contracts or explicitly select transfer actions.
 
 ## Portal
 

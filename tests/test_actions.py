@@ -44,12 +44,9 @@ class TestAdaptiveScores(unittest.TestCase):
 
 
 class TestNormalizeAction(unittest.TestCase):
-    def test_invalid_contract_action_becomes_transfer(self):
-        out = _normalize_action({"type": "vibevibe_mint", "contract": "0x0000000000000000000000000000000000000000"})
-        self.assertEqual(out["type"], "transfer")
-        self.assertEqual(out["target"], "random_wallet")
-        self.assertEqual(out["min_amount"], 0.0001)
-        self.assertEqual(out["max_amount"], 0.001)
+    def test_invalid_contract_action_preserves_intent(self):
+        action = {"type": "vibevibe_mint", "contract": "0x0000000000000000000000000000000000000000"}
+        self.assertEqual(_normalize_action(action), action)
 
     def test_invalid_contract_keeps_configured_amounts(self):
         out = _normalize_action(
@@ -60,7 +57,7 @@ class TestNormalizeAction(unittest.TestCase):
                 "max_amount": 0.02,
             }
         )
-        self.assertEqual(out["type"], "transfer")
+        self.assertEqual(out["type"], "flop_validate")
         self.assertEqual(out["min_amount"], 0.01)
         self.assertEqual(out["max_amount"], 0.02)
 

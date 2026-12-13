@@ -147,11 +147,11 @@ class TestActionHelpers:
         a = {"type": "vibevibe_swap", "contract": "0x" + "a" * 40}
         assert _normalize_action(a) is a
 
-    def test_normalize_action_zero_contract_becomes_transfer(self):
+    def test_normalize_action_zero_contract_preserves_type(self):
         from core.actions import _normalize_action
         a = {"type": "vibevibe_swap", "contract": "0x" + "0" * 40, "min_amount": 0.001, "max_amount": 0.01}
         result = _normalize_action(a)
-        assert result["type"] == "transfer"
+        assert result["type"] == "vibevibe_swap"
         assert result["min_amount"] == 0.001
 
     def test_adaptive_scores_empty_history(self):
@@ -396,14 +396,17 @@ class TestActionExecutor:
         assert result is True
 
     @pytest.mark.asyncio
-    async def test_execute_action_fallback_no_contract(self):
+    async def test_execute_action_refuses_invalid_contract(self):
         actions = [{"type": "vibevibe_swap", "method": "swap", "contract": "0x" + "0" * 40}]
         ex, net, vb, _ = self._make_executor(actions=actions)
-        net.send_transfer_with_reason = AsyncMock(return_value=("0x" + "f" * 64, ""))
+        net.send_transfer_with_reason = AsyncMock()
+        vb.call_method = AsyncMock()
         wallet = _make_wallet()
         addrs = [wallet["address"], "0x" + "c" * 40]
         result = await ex.execute_action(wallet, addrs)
-        assert result is True
+        assert result is False
+        net.send_transfer_with_reason.assert_not_awaited()
+        vb.call_method.assert_not_awaited()
 
     @pytest.mark.asyncio
     async def test_execute_action_unknown_type(self):
