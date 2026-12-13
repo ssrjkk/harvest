@@ -179,6 +179,17 @@ class TestSecretExportAccess(MiniBase):
                 self.assertEqual(response.status, 403)
 
 
+class TestMalformedJson(MiniBase):
+    async def test_non_object_bodies_rejected(self):
+        client = await self._client()
+        for route in ("farm", "command", "settings", "export/token", "export/request"):
+            for payload in ([], "invalid", 7):
+                response = await client.post(
+                    f"/api/miniapp/{route}", json=payload, headers=self._h(_init())
+                )
+                self.assertEqual(response.status, 400, (route, payload))
+
+
 class TestUniform401(MiniBase):
     async def test_no_header_everywhere(self):
         client = await self._client()
@@ -542,7 +553,7 @@ class TestMiniGaps(MiniBase):
         h = self._h(_init())
         resp = await client.post("/api/miniapp/export/token", data=b"{x",
                                  headers={**h, "Content-Type": "application/json"})
-        self.assertEqual(resp.status, 200)
+        self.assertEqual(resp.status, 400)
         resp = await client.post("/api/miniapp/export/token",
                                  json={"format": "csv"}, headers=self._h(_init("x")),
                                  )

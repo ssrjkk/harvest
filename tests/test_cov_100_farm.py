@@ -349,12 +349,19 @@ class MiniappCov(unittest.IsolatedAsyncioTestCase):
         # чужой action
         ok = _m.consume_confirm(secret, tok, 123, "other")
         self.assertFalse(ok)
-        # клапан 10k
-        for i in range(10001):
-            _m._confirm_used[f"k{i}"] = now
-        _m._prune_confirms(now)
-        self.assertLessEqual(len(_m._confirm_used), 10000)
-        _m._confirm_used.clear()
+        # Capacity exhaustion must not re-enable a previously consumed token.
+        try:
+            self.assertTrue(_m.consume_confirm(secret, tok, 123, "act"))
+            self.assertFalse(_m.consume_confirm(secret, tok, 123, "act"))
+            with mock.patch.object(_m, "_CONFIRM_CAPACITY", 1):
+                fresh = _m.issue_confirm(secret, 123, "act")
+                self.assertFalse(_m.consume_confirm(secret, fresh, 123, "act"))
+                self.assertFalse(_m.consume_confirm(secret, tok, 123, "act"))
+                self.assertEqual(len(_m._confirm_used), 1)
+            _m._prune_confirms(now + 1000)
+            self.assertFalse(_m._confirm_used)
+        finally:
+            _m._confirm_used.clear()
 
     async def test_state_payload_and_history(self):
         daemon = mock.AsyncMock()

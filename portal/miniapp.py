@@ -146,28 +146,31 @@ def issue_confirm(secret: str, tg_id: int, action: str) -> str:
     return auth.sign_token(secret, f"tma-confirm:{tg_id}:{action}", "", ttl=int(_CONFIRM_TTL))
 
 
+_CONFIRM_CAPACITY = 10_000
+
+
 def _prune_confirms(now: float) -> None:
-    # Чистим только просроченные (TTL 5 мин + запас), никогда clear-all.
-    cutoff = now - (_CONFIRM_TTL + 60.0)
-    for tok in [t for t, ts in _confirm_used.items() if ts < cutoff]:
-        _confirm_used.pop(tok, None)
-    # Аварийный клапан: если всё равно >10k (атака), удаляем самые старые.
-    if len(_confirm_used) > 10_000:
-        for tok, _ts in sorted(_confirm_used.items(), key=lambda kv: kv[1])[: len(_confirm_used) - 10_000]:
-            _confirm_used.pop(tok, None)
+    # Preserve every consumed token until it can no longer be accepted.
+    for jti in [jti for jti, expires in _confirm_used.items() if expires < now]:
+        _confirm_used.pop(jti, None)
 
 
 def consume_confirm(secret: str, token: str, tg_id: int, action: str) -> bool:
     now = time.time()
-    if not token or token in _confirm_used:
+    if not token:
         return False
     payload = auth.read_token(secret, token)
-    if payload is None:
+    if payload is None or payload.get("sub") != f"tma-confirm:{tg_id}:{action}":
         return False
-    if payload.get("sub") != f"tma-confirm:{tg_id}:{action}":
+    jti = payload.get("jti")
+    if not isinstance(jti, str) or not jti:
         return False
-    _confirm_used[token] = now
+    expires = int(payload["exp"])
     _prune_confirms(now)
+    # Never evict an unexpired confirmation: doing so would allow its replay.
+    if jti in _confirm_used or len(_confirm_used) >= _CONFIRM_CAPACITY:
+        return False
+    _confirm_used[jti] = expires
     return True
 
 
@@ -322,6 +325,8 @@ def register_miniapp(app: web.Application, *, cfg_key, daemon_key) -> None:
             body = await request.json()
         except Exception:  # noqa: BLE001
             return web.json_response({"error": "bad request"}, status=400)
+        if not isinstance(body, dict):
+            return web.json_response({"error": "bad request"}, status=400)
         action = str(body.get("action", ""))
         if action not in {"start", "pause", "resume", "stop"}:
             return web.json_response({"error": "unknown action"}, status=400)
@@ -351,6 +356,8 @@ def register_miniapp(app: web.Application, *, cfg_key, daemon_key) -> None:
         try:
             body = await request.json()
         except Exception:  # noqa: BLE001
+            return web.json_response({"error": "bad request"}, status=400)
+        if not isinstance(body, dict):
             return web.json_response({"error": "bad request"}, status=400)
         kind = str(body.get("kind", "cmd"))
         if not _mut_ok(tg_id, "command"):
@@ -413,7 +420,9 @@ def register_miniapp(app: web.Application, *, cfg_key, daemon_key) -> None:
         try:
             body = await request.json()
         except Exception:  # noqa: BLE001
-            body = {}
+            return web.json_response({"error": "bad request"}, status=400)
+        if not isinstance(body, dict):
+            return web.json_response({"error": "bad request"}, status=400)
         fmt = str(body.get("format", "csv"))
         if fmt not in _EXPORT_FORMATS:
             return web.json_response({"error": "bad format"}, status=400)
@@ -433,6 +442,8 @@ def register_miniapp(app: web.Application, *, cfg_key, daemon_key) -> None:
         try:
             body = await request.json()
         except Exception:  # noqa: BLE001
+            return web.json_response({"error": "bad request"}, status=400)
+        if not isinstance(body, dict):
             return web.json_response({"error": "bad request"}, status=400)
         fmt = str(body.get("format", "csv"))
         if fmt not in _EXPORT_FORMATS:
@@ -494,6 +505,8 @@ def register_miniapp(app: web.Application, *, cfg_key, daemon_key) -> None:
         try:
             body = await request.json()
         except Exception:  # noqa: BLE001
+            return web.json_response({"error": "bad request"}, status=400)
+        if not isinstance(body, dict):
             return web.json_response({"error": "bad request"}, status=400)
         if not _mut_ok(tg_id, "settings"):
             return web.json_response({"error": "rate"}, status=429)
