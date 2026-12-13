@@ -628,6 +628,10 @@ class TestInit(unittest.IsolatedAsyncioTestCase, HttpxMixin):
             d = r.json()
             self.assertFalse(d["ok"])
             self.assertIn("Master key", d["message"])
+            self.assertIsNone(_state["config"])
+            retry = await self._request("POST", "/api/init")
+            self.assertFalse(retry.json()["ok"])
+            self.assertIn("Master key", retry.json()["message"])
 
     async def test_init_outer_exception(self):
         _state["config"] = None
@@ -668,6 +672,9 @@ class TestInit(unittest.IsolatedAsyncioTestCase, HttpxMixin):
              patch("core.web_gui.enforce_license_async", new=AsyncMock(side_effect=RuntimeError("lic"))):
             r = await self._request("POST", "/api/init")
             self.assertFalse(r.json()["ok"])
+            self.assertIsNone(_state["config"])
+            retry = await self._request("POST", "/api/init")
+            self.assertFalse(retry.json()["ok"])
 
 
 # ------------------------------------------------- wallets/faucet ---

@@ -333,7 +333,6 @@ async def init_system(_: None = Depends(_verify_request_auth)):
         config = load_config()
         if config is None:
             return {"ok": False, "message": "Config not found or invalid"}
-        _state["config"] = config
         await enforce_license_async(config)
 
         try:
@@ -364,6 +363,9 @@ async def init_system(_: None = Depends(_verify_request_auth)):
         scheduler.set_run_callback(_scheduled_farm)
         await scheduler.start()
         _state["scheduler"] = scheduler
+        # The configuration is also the initialization marker: publish it only
+        # after the required components have started successfully.
+        _state["config"] = config
 
         logger.info("System initialized")
         await broadcast_status()

@@ -208,3 +208,5 @@ python tools/shoot_site.py --matrix
 ## License
 
 MIT — see [LICENSE](LICENSE).
+
+**Made by [ssrjkk](https://github.com/ssrjkk).**
