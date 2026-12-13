@@ -499,6 +499,7 @@ class TestMiniGaps(MiniBase):
         h = self._h(_init())
         resp = await client.get("/api/miniapp/history", headers=h)
         self.assertEqual(resp.status, 200)
+        self.assertEqual((await resp.json())["history"][0]["assessment"]["status"], "insufficient_data")
         resp = await client.post("/api/miniapp/farm", data=b"{x",
                                  headers={**h, "Content-Type": "application/json"})
         self.assertEqual(resp.status, 400)

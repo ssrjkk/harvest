@@ -349,9 +349,12 @@ async function loadHistory() {
     const d = await j("/api/cycle-history");
     const rows = (d.history || []).map(c => {
       const e = c.errors || 0;
-      const tag = e === 0
-        ? '<span class="badge badge-ok">ok</span>'
-        : `<span class="badge badge-warn">${esc(e)}</span>`;
+      const status = c.assessment?.status;
+      const tag = status === "issues_observed"
+        ? '<span class="badge badge-warn">Ошибки</span>'
+        : status === "no_observed_errors"
+          ? '<span class="badge badge-ok">Без наблюдаемых ошибок</span>'
+          : '<span class="badge">Недостаточно данных</span>';
       return `<tr>
         <td class="mono" style="color:var(--text-3)">${esc(c.id)}</td>
         <td>${tag}</td>

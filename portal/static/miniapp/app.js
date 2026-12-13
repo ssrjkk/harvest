@@ -44,6 +44,10 @@
     withoutTap: { ru: "Без крана", en: "Without faucet" },
     toField: { ru: "Переключить сеть", en: "Switch network" },
     toFieldNote: { ru: "Текущий прогон остановится. Новый запуск — на экране «Поле».", en: "The current run stops. Start the new run from Field." },
+    observedClean: { ru: "Без наблюдаемых ошибок", en: "No observed errors" },
+    observedIssues: { ru: "Ошибки", en: "Issues observed" },
+    insufficient: { ru: "Недостаточно данных", en: "Insufficient data" },
+    assessmentNote: { ru: "Оценка счётчиков, не результат тестового сценария.", en: "Counter assessment, not a scenario test result." },
     selectedNet: { ru: "Выбрана сеть", en: "Selected network" },
     backStep: { ru: "Назад", en: "Back" },
     buildBtn: { ru: "Собрать команду", en: "Build command" },
@@ -448,13 +452,16 @@
       if (sessionExpired || tab !== "history" || renderId !== dangerRender) return;
       histRows = body.history || [];
       var rows = histRows.map(function (c) {
+        var assessment = c.assessment || {};
+        var label = assessment.status === "issues_observed" ? "observedIssues" :
+          assessment.status === "no_observed_errors" ? "observedClean" : "insufficient";
         return "<tr><td>#" + esc(c.id) + "</td><td>" + esc(c.actions_ok) + "</td><td>" +
-          esc(c.errors) + "</td><td>" + esc(c.wallets) + "</td></tr>";
-      }).join("") || '<tr><td colspan="4">—</td></tr>';
+          esc(c.errors) + "</td><td>" + esc(c.wallets) + "</td><td>" + esc(tr(label)) + "</td></tr>";
+      }).join("") || '<tr><td colspan="5">—</td></tr>';
       var sp = spark(histRows.map(function (c) { return c.actions_ok || 0; }));
       screen.innerHTML = backRow() + '<div class="tma-card"><svg width="100%" height="36">' +
         "<text x='0' y='24' font-size='20' fill='currentColor'>" + esc(sp) + "</text></svg>" +
-        '<table><tr><th>#</th><th>OK</th><th>err</th><th>wal</th></tr>' + rows + "</table>" +
+        '<p>' + esc(tr("assessmentNote")) + '</p><table><tr><th>#</th><th>OK</th><th>err</th><th>wal</th><th>QA</th></tr>' + rows + "</table>" +
         '<div class="tma-row"><button class="tma-btn" data-act="histcsv">CSV</button></div></div>';
     } catch (e) {
       if (sessionExpired || tab !== "history" || renderId !== dangerRender) return;

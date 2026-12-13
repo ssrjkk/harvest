@@ -20,6 +20,7 @@ from pathlib import Path
 from aiohttp import web
 
 from core.logger import logsafe
+from core.verdict import assessed_history
 from portal import auth, bot_health
 from portal.config import PortalConfig, load_links
 from portal.farm import FarmDaemon
@@ -640,7 +641,7 @@ async def api_network_farm(request: web.Request) -> web.Response:
 async def api_cycle_history(request: web.Request) -> web.Response:
     _require_user(request)
     daemon: FarmDaemon = request.app[KEY_DAEMON]
-    return _json({"history": await daemon.cycle_history()})
+    return _json({"history": assessed_history(await daemon.cycle_history())})
 
 
 async def api_guard(request: web.Request) -> web.Response:

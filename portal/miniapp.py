@@ -23,6 +23,7 @@ from datetime import UTC, datetime
 from aiohttp import web
 
 from core.logger import logsafe
+from core.verdict import assessed_history
 from portal import auth
 from portal import bot_ops as _bot_ops
 from portal.config import PortalConfig
@@ -299,7 +300,7 @@ def register_miniapp(app: web.Application, *, cfg_key, daemon_key) -> None:
             return web.json_response({"error": "bad limit"}, status=400)
         if not 1 <= limit <= 50:
             return web.json_response({"error": "bad limit"}, status=400)
-        return web.json_response({"history": await daemon.cycle_history(limit)})
+        return web.json_response({"history": assessed_history(await daemon.cycle_history(limit))})
 
     async def api_networks(request: web.Request) -> web.Response:
         ctx = await _auth(request)

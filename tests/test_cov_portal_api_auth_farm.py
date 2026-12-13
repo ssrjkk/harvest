@@ -419,6 +419,7 @@ class TestApiClientBranches(_PortalApiBase, unittest.IsolatedAsyncioTestCase):
             self.assertEqual(resp.status, 200)
             body = await resp.json()
             self.assertEqual(len(body["history"]), 1)
+            self.assertEqual(body["history"][0]["assessment"]["status"], "insufficient_data")
             resp = await client.get("/api/top-wallets")
             self.assertEqual(resp.status, 200)
             body = await resp.json()
