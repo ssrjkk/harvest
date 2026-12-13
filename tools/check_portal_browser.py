@@ -70,7 +70,7 @@ def fixture(context, flags, writes):
     context.add_init_script("window.WebSocket = class { constructor() { throw Error('fixture'); } };")
     context.add_init_script("""
         window.Telegram = { WebApp: {
-            initData: 'offline-fixture', colorScheme: 'dark',
+            initData: 'offline-fixture', colorScheme: matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark',
             ready() {}, expand() {}, onEvent() {}
         } };
     """)
@@ -106,9 +106,9 @@ def check_portal(browser):
     context.close()
 
 
-def check_miniapp(browser):
-    context = browser.new_context(viewport={"width": 375, "height": 812}, service_workers="block")
-    flags, writes = {"allowed": False}, []
+def check_miniapp(browser, scheme):
+    context = browser.new_context(viewport={"width": 375, "height": 812}, service_workers="block", color_scheme=scheme)
+    flags, writes = {"allowed": False, "nets_fail": True}, []
     fixture(context, flags, writes)
     page = context.new_page()
     errors = []
@@ -117,7 +117,27 @@ def check_miniapp(browser):
     expect(page.locator(".tma-grid")).to_be_visible()
     expect(page.locator("#gate")).to_be_hidden()
     expect(page.locator("#toast")).to_be_hidden()
+    expect(page.locator(".tma")).to_have_attribute("data-tma-theme", scheme)
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    # Check actual rendered colors, not just token declarations.
+    ratios = page.locator(".tma-grid .c, .tma-tabs button").evaluate_all("""
+        elements => elements.map(el => {
+            const lum = color => {
+                const rgb = color.match(/[0-9.]+/g).slice(0, 3).map(Number).map(n => n / 255)
+                    .map(n => n <= 0.04045 ? n / 12.92 : ((n + 0.055) / 1.055) ** 2.4);
+                return rgb[0] * .2126 + rgb[1] * .7152 + rgb[2] * .0722;
+            };
+            const s = getComputedStyle(el);
+            const a = lum(s.color), b = lum(s.backgroundColor);
+            return (Math.max(a, b) + .05) / (Math.min(a, b) + .05);
+        })
+    """)
+    assert ratios and min(ratios) >= 4.5, (scheme, ratios)
     page.locator('[data-tab="nets"]').click()
+    expect(page.locator('[data-act="retry-nets"]')).to_be_visible()
+    expect(page.locator('[data-act="next-step"]')).to_have_count(0)
+    flags["nets_fail"] = False
+    page.locator('[data-act="retry-nets"]').click()
     expect(page.locator('[data-net="arc"]')).to_be_visible()
     page.locator('[data-net="arc"]').click()
     expect(page.locator('[data-net="arc"]')).to_have_attribute("aria-pressed", "true")
@@ -160,7 +180,8 @@ def main():
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch()
         check_portal(browser)
-        check_miniapp(browser)
+        for scheme in ("dark", "light"):
+            check_miniapp(browser, scheme)
         browser.close()
     print("ok: Portal/Mini App offline browser export checks")
 
