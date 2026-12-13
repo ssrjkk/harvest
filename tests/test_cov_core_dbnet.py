@@ -1870,7 +1870,7 @@ class TestWaitReceipt(unittest.IsolatedAsyncioTestCase):
                 for chain_id in (1, 8453, 288, 99999, 999999999, "46630", True):
                     net.chain_id = chain_id
                     net.w3.eth.chain_id = chain_id
-                    with self.assertRaises(UnsafeNetworkError):
+                    with self.assertRaisesRegex(RuntimeError, "configured chain is not an approved testnet"):
                         await net.send_raw_transaction(b"raw")
                 net.w3.eth.send_raw_transaction.assert_not_called()
             finally:
@@ -1883,7 +1883,7 @@ class TestWaitReceipt(unittest.IsolatedAsyncioTestCase):
                 net.chain_id = 46630
                 for actual in (1, 84532, None, "46630", True):
                     net.w3.eth.chain_id = actual
-                    with self.assertRaises(UnsafeNetworkError):
+                    with self.assertRaisesRegex(RuntimeError, "RPC chain ID does not match"):
                         await net.send_raw_transaction(b"raw")
                 net.w3.eth.send_raw_transaction.assert_not_called()
             finally:
