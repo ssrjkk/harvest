@@ -16,9 +16,10 @@
     HARVEST_DB_MASTER_KEY   — отдельный ключ БД (64 hex, не используется для входа)
     PORTAL_PASSWORD_HASH   — отдельный scrypt verifier пароля веб-входа
     PORTAL_OPEN_ACCESS=1    — сознательно разрешить любой Google-аккаунт/Telegram
-    PORTAL_PASSWORD_LOGIN=1 — разрешить вход по мастер-ключу (default 1)
+    PORTAL_PASSWORD_LOGIN=1 — разрешить парольный вход (default 1)
     PORTAL_ALLOW_PASSWORD_HTTP=1 — разрешить пароль поверх HTTP (ТОЛЬКО dev)
     PORTAL_ALLOW_SECRET_EXPORT=1 — явно разрешить HTTP API экспорт ключей (default off)
+    PORTAL_ALLOW_TELEGRAM_SECRET_EXPORT=1 — разрешить владельцу экспорт через Telegram (default off)
     PORTAL_COOKIE_SECURE    — Secure-кука (авто по https base_url)
     PORTAL_TRUST_PROXY=1    — доверять X-Forwarded-For/Proto (за реальным прокси)
 """

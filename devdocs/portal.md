@@ -25,10 +25,14 @@ db/farm_config/links):
 | `TELEGRAM_BOT_TOKEN` | токен бота (BotFather) |
 | `TELEGRAM_ALLOW_IDS` | default-deny список user_id |
 | `TELEGRAM_OWNER_ID` | user_id владельца, панель `/admin` (default `397602448`; в allowlist тоже должен быть) |
-| `FARMER_MASTER_KEY` | мастер-ключ БД / PIN веб-входа |
+| `HARVEST_DB_MASTER_KEY` | отдельный ключ БД (64 hex); при миграции сохранить прежний |
+| `PORTAL_PASSWORD_HASH` | verifier отдельного пароля scrypt-v1 |
+| `FARMER_MASTER_KEY` | legacy: только до миграции на раздельные секреты |
+| `PORTAL_ALLOW_SECRET_EXPORT=1` | явное разрешение веб-экспорта; default 0, HTTPS, не open-access |
+| `PORTAL_ALLOW_TELEGRAM_SECRET_EXPORT=1` | отдельное разрешение Telegram/Mini App; default 0, только владелец из allowlist |
 | `WALLETS_KEY` | 64-hex ключ шифрованного блоба `wallets.enc.json` (publish_dash → gh-pages → BotForge-бот); генерация: `python -c "import secrets;print(secrets.token_hex(32))"`; без него с обеих сторон — штатный пропуск кошельков |
 | `PORTAL_OPEN_ACCESS=1` | сознательно открыть доступ любому Google/TG-аккаунту |
-| `PORTAL_PASSWORD_LOGIN=1` | вход по мастер-ключу (default 1) |
+| `PORTAL_PASSWORD_LOGIN=1` | парольный вход (default 1) |
 | `PORTAL_ALLOW_PASSWORD_HTTP=1` | пароль по HTTP (только dev) |
 | `PORTAL_COOKIE_SECURE` | Secure-кука (авто при https base_url) |
 | `PORTAL_TRUST_PROXY=1` | доверять X-Forwarded-For/Proto |
@@ -40,7 +44,8 @@ db/farm_config/links):
 
 Fail-closed при старте: bind не на loopback без единого способа входа
 (Google/пароль/Telegram) → отказ запуска. `validate_master_key` —
-строгие 64 hex (ключ БД) или PIN ≥ 8 символов (с предупреждением).
+строгие 64 hex (ключ БД) или PIN ≥ 8 символов (с предупреждением) в legacy-режиме.
+При настройке отдельного ключа БД или verifier legacy-логин отключается.
 
 Рабочие файлы — отдельно от кода: БД (`farming_*.db`), `master.key`,
 `portal_secret.key`, логи и `state.json` держите в каталоге запуска
@@ -55,6 +60,8 @@ Fail-closed при старте: bind не на loopback без единого �
   TTL 7 дней); jti позволяет revoke.
 - `check_master_key` — 64-hex сравнивается case-insensitive (hex), PIN —
   строго case-sensitive; всегда `compare_digest`.
+- `make_password_hash/verify_password_hash` — scrypt с солью, фиксированными параметрами;
+  пароль отдельно от ключа БД.
 - `validate_telegram_init_data` — проверка подписи Mini App
   (HMAC `WebAppData` + bot_token), окно `auth_date` 10 минут.
 - `google_exchange` — обмен кода на id_token (PKCE code_verifier, nonce);
@@ -89,7 +96,7 @@ Rate-limit:
 (неизвестное действие — 400, stop не блокирует HTTP — задача в фоне),
 `/api/cycle-history`, `/api/top-wallets`, `POST /api/wallets/export`
 (только POST: GET-роут удалён — top-level навигация несла бы SameSite=Lax
-куку; скачивание всех кошельков с ключами; auth + HTTPS + no-store),
+куку; скачивание секретов только при явном разрешении; auth + HTTPS + no-store),
 `POST /api/ws/token` (короткий WS-тикет 60с в query; сессия — только cookie),
 `/ws` (в query — только ws-тикеты, сессионные/confirm отклоняются; кап
 проверяется до `prepare` — 503 без траты FD; revoke перепроверяется в цикле,
@@ -117,7 +124,8 @@ uniform-401: неверная подпись и чужой allowlist нераз�
   rate 30/мин на user_id), `POST /api/miniapp/command` (тот же
   `bot_ops.build_command/build_config_yaml/check_config_text`, включая
   `cfg_send` — YAML файлом в чат), `POST /api/miniapp/export/token` →
-  `POST /api/miniapp/export/request` (одноразовый confirm-токен, кулдаун
+  `POST /api/miniapp/export/request` (владелец из allowlist и отдельное разрешение; одноразовый confirm-токен
+  на 5 минут, аннулируется при перезапуске процесса; кулдаун
   1/мин общий с ботом, аудит без ключей, файл — тем же
   `bot_telegram.send_wallets_file` в чат с protect + удаление 60с;
   форматы `enc-csv`/`enc-json` — тот же `_send_encrypted`, что у EncWiz
@@ -195,7 +203,7 @@ uniform-401: неверная подпись и чужой allowlist нераз�
   `/monitor` — мониторинг с алертом остановки, `/doctor` (+ `/diag` подробно),
   `/history`, `/balance`, `/pnl`, `/network`, `/profiles`, `/scheduler`,
   `/wallets`, `/export [json]` — скачивание всех
-  кошельков с ключами (владельцу); `/cmd сеть [кошельки] [циклы]` — готовая
+  кошельков с ключами (только владельцу, если разрешено); `/cmd сеть [кошельки] [циклы]` — готовая
   команда auto.py; `/cfg сеть [кошельки]` — YAML shipped-конфига файлом
   (count подставлен, прогнан настоящим валидатором); `/check` + YAML
   следующими строками — проверка `validate_config` (вход не цитируется,

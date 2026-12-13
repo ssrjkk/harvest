@@ -52,11 +52,12 @@ docker compose up -d --build
 
 ```bash
 # 1. Скопировать проект на сервер (rsync, см. раздел 0; или git clone)
-# 2. Секреты — уже готовы в deploy/.env (мастер-ключ, PORTAL_SECRET, токен бота).
-#    Если нужны свои — перегенерируйте:
-#        python3 -c "import secrets; print(secrets.token_hex(32))"   # FARMER_MASTER_KEY
-#    FARMER_MASTER_KEY = ключ шифрования БД И мастер-пароль входа в веб.
-#    Пусто = парольный вход выключен (fail-closed: только Google/TG).
+# 2. Создайте deploy/.env из .env.example (не заменяйте существующий файл).
+#    Для существующей БД сохраните прежний ключ шифрования в HARVEST_DB_MASTER_KEY.
+#    Для НОВОЙ БД допустима генерация нового ключа:
+#        python3 -c "import secrets; print(secrets.token_hex(32))"
+#    PORTAL_PASSWORD_HASH — verifier отдельного пароля; см. инструкции ниже.
+#    PORTAL_ALLOW_SECRET_EXPORT=0 и PORTAL_ALLOW_TELEGRAM_SECRET_EXPORT=0.
 
 # 3. Локальный запуск (только SSH-tunnel; публичный HTTPS — см. раздел 4)
 cd /opt/harvest/deploy
@@ -64,6 +65,18 @@ docker compose up -d --build
 docker compose ps            # статус
 docker compose logs -f       # логи
 ```
+
+Пароль портала не должен совпадать с ключом БД. Создайте verifier на машине
+с установленными зависимостями портала:
+
+```bash
+python -c "from getpass import getpass; from portal.auth import make_password_hash; print(make_password_hash(getpass('Portal password: ')))"
+```
+
+Сохраните результат целиком в `PORTAL_PASSWORD_HASH` (в Compose .env — в
+одинарных кавычках). Для локального HTTP через SSH-туннель парольный вход
+требует явного `PORTAL_ALLOW_PASSWORD_HTTP=1`; на публичном стенде оставьте 0
+и используйте HTTPS. Старый `FARMER_MASTER_KEY` оставляйте только до миграции.
 
 Проверка:
 ```bash
@@ -88,7 +101,8 @@ TELEGRAM_ALLOW_IDS=<ваш числовой user_id>   # default-deny: бот о
 
 Бот работает на long-polling и НЕ требует публичного URL. Команды: `/start`, `/help`,
 `/doctor`, `/history`, `/status` (развёрнутый статус), `/monitor` (живой мониторинг
-с алертами), `/export` (кошельки). Остальные действия (`/stats`, `/stop`, `/pause`,
+с алертами). `/export` отключён по умолчанию и доступен только владельцу
+из allowlist при явном разрешении. Остальные действия (`/stats`, `/stop`, `/pause`,
 `/resume`, `/links`, сеть, страница, мониторинг, экспорт) — inline-кнопки под
 сообщениями бота.
 
@@ -112,13 +126,15 @@ FARM_CONFIG=/app/config_robinhood.yaml
 docker compose up -d --build
 ```
 
-> При переключении сети сделайте свежую БД, если в ней кошельки другой сети:
-> `docker compose down && docker volume rm harvest_portal-data` (кошельки создадутся при старте фермы).
+> Не удаляйте volume при переключении сети: в нём могут находиться БД,
+> ключи и сессии. Сделайте проверенную резервную копию данных и ключей;
+> переключайте сеть через портал или используйте отдельную БД для новой сети.
+> Изменение FARM_CONFIG само по себе не гарантирует смену PORTAL_DB.
 
 ## 4. Публичный веб + HTTPS (Caddy)
 
-Готовый `.env` уже лежит в `deploy/.env` (мастер-ключ, PORTAL_SECRET, токен бота).
-Осталось только подставить **домен**:
+Сначала заполните собственный `deploy/.env` по разделу 1. Не используйте
+общий пароль и ключ БД. Затем настройте **домен**:
 
 1. На DNS создайте A-запись `ваш-домен` → IP сервера (порты 80/443 открыты в firewall).
 2. В `deploy/caddy/Caddyfile` замените `your-domain.com` на реальный домен.
@@ -131,13 +147,13 @@ docker compose -f docker-compose.yml -f docker-compose.caddy.yml up -d --build
 ```
 
 Caddy автоматически выпустит LetsEncrypt-сертификат и проксирует HTTPS на портал.
-В `.env` уже выставлено: `PORTAL_ALLOW_PASSWORD_HTTP=` (пусто) и `PORTAL_TRUST_PROXY=1`
+В `.env` установите `PORTAL_ALLOW_PASSWORD_HTTP=0` и `PORTAL_TRUST_PROXY=1`
 (пароль только по HTTPS, cookies secure, корректное определение HTTPS за прокси).
 
 Проверка:
 ```bash
 curl https://ваш-домен/healthz          # {"status":"ok","ready":true}
-# открыть https://ваш-домен  → вход мастер-ключом из deploy/.env
+# открыть https://ваш-домен  → вход отдельным паролем портала
 ```
 
 Mini App (дашборд в Telegram) открывается по `PORTAL_BASE_URL` — после деплоя
@@ -156,7 +172,8 @@ Mini App (дашборд в Telegram) открывается по `PORTAL_BASE_U
    ```
    (пароль при push — write-токен: Settings → Access Tokens → Write)
 3. **Settings → Variables and secrets** (имена читает код):
-   - `FARMER_MASTER_KEY` — 64-hex (ключ шифрования БД И пароль веб-входа);
+   - `HARVEST_DB_MASTER_KEY` — существующий 64-hex ключ БД;
+   - `PORTAL_PASSWORD_HASH` — verifier отдельного пароля (если нужен веб-вход);
    - `PORTAL_SECRET` — ≥16 символов;
    - `PORTAL_DB` — DSN внешней PostgreSQL (`postgres://user:pass@host:5432/db`),
      т.к. диск Space **эфемерный** — SQLite не сохранится;
@@ -184,8 +201,8 @@ keepalive-воркфлоу в репозитории нет — для пинг�
    читается через Files; без редиректа причину падения не видно).
 3. Залейте файлы: `core/`, `portal/`, `abi/`, `cli/`, `*.py` в корне,
    `config_*.yaml`, `requirements*.txt`, `waifly_main.py` + `.env`:
-   `FARMER_MASTER_KEY` (64-hex, генерируется один раз — от него зависит
-   расшифровка кошельков!), `PORTAL_SECRET`, `TELEGRAM_BOT_TOKEN`,
+   `HARVEST_DB_MASTER_KEY` (сохраните прежний ключ БД), `PORTAL_PASSWORD_HASH`
+   (если нужен парольный вход), `PORTAL_SECRET`, `TELEGRAM_BOT_TOKEN`,
    `TELEGRAM_ALLOW_IDS`. Остальное (`PORTAL_DB`, `PORTAL_FARM_CONFIG`)
    уже забито по умолчанию (`farming_state.db`, `config_vibevibe.yaml`).
 4. **Power → Start.** Проверка: сервер `running`, в корне появляются
@@ -193,7 +210,7 @@ keepalive-воркфлоу в репозитории нет — для пинг�
 5. Ограничения панели: внешнего HTTP-порта нет (портал слушает игровой
    порт; Mini App без HTTPS-домена не взлетит), расписаний с экшенами
    через API нет, SFTP — по паролю панели. Бэкап БД: скачать
-   `farming_state.db` через Files, хранить вместе с `FARMER_MASTER_KEY`.
+   `farming_state.db` через Files, хранить резервную копию ключа `HARVEST_DB_MASTER_KEY` отдельно.
 
 ## 5. Обновление
 

@@ -19,7 +19,8 @@ pinned: false
 
 | Name | Обязательно | Значение |
 |---|---|---|
-| `FARMER_MASTER_KEY` | да | 64-hex: ключ шифрования БД **и** пароль входа в веб |
+| `HARVEST_DB_MASTER_KEY` | да | Существующий ключ БД, 64 hex; не пароль веб-входа |
+| `PORTAL_PASSWORD_HASH` | опц. | Verifier отдельного пароля; см. README проекта |
 | `PORTAL_SECRET` | да | произвольная строка ≥16 символов (подпись сессий) |
 | `PORTAL_DB` | да | DSN PostgreSQL: `postgres://user:pass@host:5432/db` (диск HF эфемерный — SQLite не сохранится) |
 | `TELEGRAM_BOT_TOKEN` | опц. | токен от @BotFather (включает бота) |
@@ -27,6 +28,9 @@ pinned: false
 | `PORTAL_FARM_CONFIG` | опц. | `/app/config_vibevibe.yaml` (по умолчанию) |
 
 `PORTAL_HOST=0.0.0.0`, `PORTAL_PORT=8080` уже заданы в Dockerfile.
+
+Для публичного Space оставляйте секретный экспорт отключённым и не включайте
+`PORTAL_OPEN_ACCESS`. При миграции не меняйте ключ существующей БД.
 
 ## Заметки
 

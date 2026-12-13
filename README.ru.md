@@ -113,8 +113,10 @@ python -m portal                # aiohttp + API + Telegram-бот (env-конф�
 
 Веб-дашборд и Telegram-бот: мониторинг метрик (циклы, действия, ошибки,
 health, количество кошельков), старт/стоп/пауза фермы, история циклов,
-топ кошельков и **экспорт всех кошельков с ключами** (CSV/JSON) — в вебе
-кнопкой «Скачать кошельки», в боте `/export` или кнопкой меню.
+топ кошельков. Экспорт секретов (CSV/JSON) **по умолчанию выключен**.
+Веб-экспорт требует `PORTAL_ALLOW_SECRET_EXPORT=1` и HTTPS, Telegram/Mini App —
+отдельного `PORTAL_ALLOW_TELEGRAM_SECRET_EXPORT=1` и владельца в allowlist.
+Не включайте экспорт на общедоступном стенде.
 Бот также умеет `/cmd` (готовая команда), `/cfg` (готовый YAML файлом),
 `/check` (проверка YAML) и `/ref` (справочник) — в стиле сайта.
 
@@ -124,8 +126,10 @@ health, количество кошельков), старт/стоп/пауза
 (`portal/`): запускайте только одну панель за раз.
 
 Секреты — только через env (`PORTAL_SECRET`, `GOOGLE_CLIENT_ID/SECRET`,
-`TELEGRAM_BOT_TOKEN`, `FARMER_MASTER_KEY`, `WALLETS_KEY` и др.) — та же таблица env в
-[§4.1 devdocs/portal.md](devdocs/portal.md).
+`TELEGRAM_BOT_TOKEN`, `HARVEST_DB_MASTER_KEY`, `PORTAL_PASSWORD_HASH`, `WALLETS_KEY` и др.) — та же таблица env в
+[§4.1 devdocs/portal.md](devdocs/portal.md). При миграции сохраняйте прежний
+ключ БД; не генерируйте новый ключ для зашифрованной БД. Хеш отдельного пароля
+портала создаётся локально (см. [README](README.md#separate-web-authentication-from-database-encryption)).
 
 ### Сборка exe
 
