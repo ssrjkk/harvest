@@ -1,0 +1,85 @@
+"""Verify actual CLI transport with offline response fixtures."""
+
+import asyncio
+import json
+from unittest.mock import MagicMock, patch
+
+import pytest
+
+from tools import run_rpc_scenario as cli
+
+CONFIG = {"network": {"chain_id": 46630, "rpc_url": "https://rpc.example/?key=hidden"}}
+
+
+class Response:
+    def __init__(self, data, status=200):
+        self.status = status
+        self.content = self
+        self.raw = data if isinstance(data, bytes) else json.dumps(data).encode()
+
+    async def iter_chunked(self, size):
+        for i in range(0, len(self.raw), size):
+            yield self.raw[i:i + size]
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *args):
+        pass
+
+
+def envelope(result):
+    return {"jsonrpc": "2.0", "id": 1, "result": result}
+
+
+def run_with_responses(responses, config=CONFIG):
+    session = MagicMock()
+    session.__aenter__.return_value = session
+    session.post.side_effect = responses
+    with patch.object(cli.aiohttp, "ClientSession", return_value=session):
+        result = asyncio.run(cli.execute(config, 1))
+    return result, session
+
+
+def test_success_transport_and_no_redirects():
+    report, session = run_with_responses([
+        Response(envelope(hex(46630))),
+        Response(envelope("0x1")),
+        Response(envelope({"number": "0x1", "hash": "0x" + "ab" * 32})),
+    ])
+    assert report["status"] == "pass"
+    assert session.post.call_count == 3
+    assert all(call.kwargs["allow_redirects"] is False for call in session.post.call_args_list)
+    assert "hidden" not in json.dumps(report)
+
+
+@pytest.mark.parametrize("response", [
+    Response(envelope("0x1"), 302),
+    Response(b"not JSON"),
+    Response(b"x" * (cli.MAX_RESPONSE + 1)),
+    Response([]),
+    Response({"jsonrpc": "1.0", "id": 1, "result": "0x1"}),
+    Response({"jsonrpc": "2.0", "id": True, "result": "0x1"}),
+    Response({"jsonrpc": "2.0", "id": 2, "result": "0x1"}),
+    Response({"jsonrpc": "2.0", "id": 1, "error": {"message": "hidden"}}),
+    Response({"jsonrpc": "2.0", "id": 1}),
+])
+def test_transport_errors_are_inconclusive(response):
+    report, session = run_with_responses([response])
+    assert report["status"] == "inconclusive"
+    assert session.post.call_count == 1
+    assert "hidden" not in json.dumps(report)
+
+
+@pytest.mark.parametrize("url", ["http://rpc.example", "https://u:p@rpc.example", "https:///missing"])
+def test_invalid_urls_rejected(url):
+    with patch.object(cli.aiohttp, "ClientSession") as session:
+        with pytest.raises(ValueError):
+            asyncio.run(cli.execute({"network": {"chain_id": 46630, "rpc_url": url}}, 1))
+        session.assert_not_called()
+
+
+def test_unapproved_chain_no_http_requests():
+    report, session = run_with_responses([], {"network": {"chain_id": 1, "rpc_url": "https://rpc.example"}})
+    assert report["status"] == "blocked"
+    session.post.assert_not_called()

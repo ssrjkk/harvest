@@ -43,7 +43,7 @@ async def run_rpc_smoke(expected_chain_id: int, rpc: RpcCall, *, timeout_s: floa
         "run_id": str(uuid4()),
         "scenario": "rpc-smoke-v1",
         "started_at": datetime.now(UTC).isoformat(),
-        "expected_chain_id": expected_chain_id,
+        "expected_chain_id": expected_chain_id if type(expected_chain_id) is int else None,
         "steps": [],
     }
     steps = report["steps"]

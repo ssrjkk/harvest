@@ -21,6 +21,12 @@ def test_unapproved_never_calls_rpc(chain):
     rpc.assert_not_awaited()
 
 
+def test_invalid_config_value_is_not_echoed():
+    report = asyncio.run(run_rpc_smoke({"secret": "do-not-print"}, AsyncMock()))
+    assert report["expected_chain_id"] is None
+    assert "do-not-print" not in json.dumps(report)
+
+
 def test_pass_has_explicit_evidence():
     rpc = AsyncMock(side_effect=[hex(CHAIN), "0x2a", BLOCK])
     report = asyncio.run(run_rpc_smoke(CHAIN, rpc))
