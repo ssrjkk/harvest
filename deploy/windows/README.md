@@ -1,9 +1,11 @@
 # Публикация поля с Windows-машины (Task Scheduler)
 
 Раз в 30 минут запускает `publish_dash.py`: свежий `state.json` (+ шифрованный
-`wallets.enc.json`, если есть `WALLETS_KEY`) уезжает в ветку `gh-pages`
-одним amend-коммитом. Сайт показывает снимок, витрина считает его протухшим
+`wallets.enc.json`, если есть `WALLETS_KEY`) уезжает в `docs/` ветки `main`
+обычным коммитом. Сайт показывает снимок, витрина считает его протухшим
 через 45 минут после `updated_at`.
+
+Перед запуском обновите копию на машине фермы командой `git pull --ff-only origin main`. Старый скрипт пишет в отдельную ветку. При отказе push проверьте доступ на запись и журнал задачи. Историю main не переписывайте.
 
 ## Разовый прогон
 
@@ -29,7 +31,7 @@ $Settings = New-ScheduledTaskSettingsSet -StartWhenAvailable `
   -DontStopOnIdleEnd -ExecutionTimeLimit (New-TimeSpan -Minutes 15)
 Register-ScheduledTask -TaskName "HarvestDashPublish" `
   -Action $Action -Trigger $Trigger -Settings $Settings `
-  -Description "harvest: publish state.json to gh-pages every 30 min"
+  -Description "harvest: publish state.json to main/docs every 30 min"
 ```
 
 `GITHUB_TOKEN` положите в переменные окружения этого пользователя

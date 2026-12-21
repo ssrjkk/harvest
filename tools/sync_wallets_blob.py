@@ -3,7 +3,7 @@
 Запускается с ПК вместе с `publish_dash.py`: читает wallets из PORTAL_DB
 (расшифровка через FARMER_MASTER_KEY env или master.key рядом с БД),
 шифрует весь список одним AES-256-GCM ключом WALLETS_KEY и отдаёт dict-блоб,
-который publish_dash.py кладёт в gh-pages как `wallets.enc.json` рядом
+который publish_dash.py кладёт в main/docs как `wallets.enc.json` рядом
 со state.json. Бот (botforge/bot.py) скачивает его по HTTPS и расшифровывает
 тем же WALLETS_KEY из своих Secrets.
 

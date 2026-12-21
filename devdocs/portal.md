@@ -30,7 +30,7 @@ db/farm_config/links):
 | `FARMER_MASTER_KEY` | legacy: только до миграции на раздельные секреты |
 | `PORTAL_ALLOW_SECRET_EXPORT=1` | явное разрешение веб-экспорта; default 0, HTTPS, отдельный пароль, не open-access |
 | `PORTAL_ALLOW_TELEGRAM_SECRET_EXPORT=1` | отдельное разрешение Telegram/Mini App; default 0, только владелец из allowlist |
-| `WALLETS_KEY` | 64-hex ключ шифрованного блоба `wallets.enc.json` (publish_dash → gh-pages → BotForge-бот); генерация: `python -c "import secrets;print(secrets.token_hex(32))"`; без него с обеих сторон — штатный пропуск кошельков |
+| `WALLETS_KEY` | 64-hex ключ шифрованного блоба `wallets.enc.json` (publish_dash → main/docs → BotForge-бот); генерация: `python -c "import secrets;print(secrets.token_hex(32))"`; без него с обеих сторон — штатный пропуск кошельков |
 | `PORTAL_OPEN_ACCESS=1` | сознательно открыть доступ любому Google/TG-аккаунту |
 | `PORTAL_PASSWORD_LOGIN=1` | парольный вход (default 1) |
 | `PORTAL_ALLOW_PASSWORD_HTTP=1` | пароль по HTTP (только dev) |
