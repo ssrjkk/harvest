@@ -2,9 +2,7 @@
 """Публикует state.json (метрики фермы) на GitHub Pages.
 
 Читает публичные данные из БД портала (без приватных ключей) и обновляет
-state.json в изолированной ветке gh-pages, где лежит собранная версия сайта.
-Мастер-ветка от этого не растёт: в gh-pages всегда один коммит, он
-перезаписывается через amend.
+docs/state.json в main обычным коммитом без переписывания истории.
 
 Запуск по расписанию (Windows Task Scheduler, задача HarvestDashPublish) каждые 30 минут:
     python publish_dash.py
@@ -15,15 +13,15 @@ Push идёт через origin: на боевой машине — SSH deploy k
 
 exit 0 — опубликовано со свежим блобом кошельков; 2 — опубликовано без него
 (нет WALLETS_KEY, sync не удался или кошельков 0), старый wallets.enc.json
-в gh-pages при этом сохраняется; 1 — паблиш не удался.
+в main/docs при этом сохраняется; 1 — паблиш не удался.
 """
 
 import asyncio
 import json
 import os
-import shutil
 import subprocess
 import sys
+import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -35,9 +33,8 @@ from tools.wallets_blob_shape import shape_reason
 
 ROOT = Path(__file__).resolve().parent
 DOCS = ROOT / "docs"
-DASH_BRANCH = "gh-pages"
-SITE_DIR = ROOT / ".dash-site"
-# Файлы сайта в ветке gh-pages (корень): лендинг + ассеты. state.json дописывается рядом.
+DASH_BRANCH = "main"
+# Файлы сайта в ветке main/docs (корень): лендинг + ассеты. state.json дописывается рядом.
 SITE_FILES = ("index.html", "field.html", "demo.html", "docs.html",
               "terminal.html", "offline.html", "404.html",
               "manifest.webmanifest", "sw.js",
@@ -433,26 +430,6 @@ def git(*args: str, cwd: Path | None = None, check: bool = True) -> subprocess.C
     )
 
 
-def site_worktree() -> Path:
-    """Рабочее дерево сайта: ветка gh-pages, полностью отделённая от master."""
-    if (SITE_DIR / ".git").exists():
-        # Долгоживущий воркер: подтягиваем свежий gh-pages, иначе amend поверх stale.
-        git("fetch", "origin", f"+refs/heads/{DASH_BRANCH}:refs/heads/{DASH_BRANCH}", check=False)
-        return SITE_DIR
-    try:
-        git("worktree", "prune", check=False)
-    except Exception:  # noqa: BLE001
-        pass
-    # locked-файл НЕ сносим: это штатная защита git от concurrent-использования.
-    # Stale-лок после краха чистит сам `git worktree prune` выше.
-    git("fetch", "origin", f"+refs/heads/{DASH_BRANCH}:refs/heads/{DASH_BRANCH}", check=False)
-    if git("rev-parse", "--verify", "--quiet", f"refs/heads/{DASH_BRANCH}", check=False).returncode:
-        git("worktree", "add", "--orphan", "-b", DASH_BRANCH, str(SITE_DIR))
-    else:
-        git("worktree", "add", str(SITE_DIR), DASH_BRANCH)
-    return SITE_DIR
-
-
 def _publish_lock_path() -> Path:
     return ROOT / ".dash-site.lock"
 
@@ -502,41 +479,24 @@ def publish(state: dict, wallets_blob: dict | None = None) -> None:
 
 
 def _publish_inner(state: dict, wallets_blob: dict | None = None) -> None:
-    # git уже авторизован (gh credential helper): push идёт в gh-pages.
-    wt = site_worktree()
-    for name in SITE_FILES:
-        src = DOCS / name
-        if not src.exists():
-            print(f"warn: {name} нет в docs/ — пропускаю")
-            continue
+    # A detached checkout keeps local edits and the farm database out of the push.
+    git("fetch", "origin", "refs/heads/main")
+    base = git("rev-parse", "FETCH_HEAD").stdout.strip()
+    with tempfile.TemporaryDirectory() as tmp:
+        tree = Path(tmp) / "checkout"
+        git("worktree", "add", "--detach", str(tree), base)
         try:
-            shutil.copyfile(src, wt / name)
-        except OSError as e:
-            print(f"warn: не скопирован {name}: {e}")
-    for d in SITE_DIRS:
-        src = DOCS / d
-        if not src.exists():
-            print(f"warn: {d}/ нет в docs/ — пропускаю")
-            continue
-        # Windows: файл в worktree может держать лок (индексатор/редактор) —
-        # пара попыток с паузой вместо молчаливого полупустого assets/.
-        ok = False
-        for attempt in (1, 2, 3):
-            shutil.rmtree(wt / d, ignore_errors=True)
-            try:
-                shutil.copytree(src, wt / d)
-                ok = True
-                break
-            except OSError as e:
-                if attempt == 3:
-                    print(f"warn: не скопирован {d}/: {e}")
-                else:
-                    import time as _time
+            _publish_data(tree / "docs", state, wallets_blob)
+        finally:
+            git("worktree", "remove", "--force", str(tree))
 
-                    _time.sleep(2 * attempt)
-        if not ok:
-            continue
-    # Счётчики тестов в витрину не вшиваем: цифры устаревают быстрее кода.
+
+def _publish_data(wt: Path, state: dict, wallets_blob: dict | None) -> None:
+    from tools.check_published_blob import main as audit
+
+    for name in ("state.json", "wallets.enc.json"):
+        if (wt / name).is_symlink():
+            raise ValueError("Unexpected symlink in docs")
     (wt / "state.json").write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
     extra = ["state.json"]
     if wallets_blob is not None:
@@ -552,27 +512,17 @@ def _publish_inner(state: dict, wallets_blob: dict | None = None) -> None:
         (wt / "wallets.enc.json").write_text(
             json.dumps(wallets_blob, ensure_ascii=False), encoding="utf-8")
         extra.append("wallets.enc.json")
-    git("add", "-f", *SITE_FILES, *SITE_DIRS, *extra, cwd=wt)
+    if audit(str(wt)):
+        raise ValueError("Refusing to publish invalid site data")
+    git("add", "-f", "--", *extra, cwd=wt)
     if git("diff", "--cached", "--quiet", cwd=wt, check=False).returncode == 0:
-        print("нет изменений — пропускаю push")
         return
-    if git("rev-parse", "--verify", "--quiet", "HEAD", cwd=wt, check=False).returncode:
-        git("commit", "-m", "dash: publish state.json", cwd=wt)
-    else:
-        git("commit", "--amend", "--no-edit", cwd=wt)
-    # force-with-lease может проиграть гонку с параллельным publish;
-    # один retry с fetch перед второй попыткой.
+    git("commit", "-m", "dash: refresh public metrics", cwd=wt)
     try:
-        git("push", "--force-with-lease", "origin", f"HEAD:refs/heads/{DASH_BRANCH}", cwd=wt)
-    except subprocess.CalledProcessError as e:
-        _report_push_failure(e)
-        git("fetch", "origin", DASH_BRANCH, cwd=wt, check=False)
-        try:
-            git("push", "--force-with-lease", "origin", f"HEAD:refs/heads/{DASH_BRANCH}", cwd=wt)
-        except subprocess.CalledProcessError as e2:
-            _report_push_failure(e2)
-            raise
-    print(f"опубликовано в GitHub Pages: {DASH_BRANCH}")
+        git("push", "origin", "HEAD:refs/heads/main", cwd=wt)
+    except subprocess.CalledProcessError as exc:
+        _report_push_failure(exc)
+        raise
 
 
 def _report_push_failure(exc: subprocess.CalledProcessError) -> None:
@@ -607,7 +557,7 @@ def _blob_from_sync(res: object) -> tuple[dict | None, int]:
     sync() отдаёт ok=True даже когда не расшифровал ни одного кошелька
     (не та БД, не тот master.key, пустая таблица). Публикация такого блоба
     тихо оставила бы облачного бота без кошельков, поэтому count<=0
-    приравниваем к штатному пропуску: старый wallets.enc.json в gh-pages
+    приравниваем к штатному пропуску: старый wallets.enc.json в main/docs
     остаётся, бот продолжает работать с чуть устаревшими данными.
     """
     if not isinstance(res, dict) or not res.get("ok"):
@@ -646,7 +596,7 @@ async def main() -> int:
         return 1
     # Блоб кошельков собираем ДО публикации — один коммит/пуш.
     # Без WALLETS_KEY — штатный пропуск (exit 2, не ошибка паблиша).
-    # Старый wallets.enc.json в gh-pages при этом остаётся — бот продолжает
+    # Старый wallets.enc.json в main/docs при этом остаётся — бот продолжает
     # работать с чуть устаревшими данными, а не падает.
     blob = None
     blob_count = 0
@@ -681,7 +631,7 @@ async def main() -> int:
         if _should_alert(_bump_fails()):
             await _alert_owner(
                 "harvest publish: 3 провала подряд. Витрина протухает — "
-                "смотри publish-dash.log (сеть, SSH/deploy-key, права на gh-pages)."
+                "смотри publish-dash.log (сеть, SSH/deploy-key, права на main/docs)."
             )
         return 1
     _reset_fails()

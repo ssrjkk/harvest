@@ -37,8 +37,7 @@ PyInstaller) · [полная документация](DOCUMENTATION.md)
 | ![harvest — мастер за 3 шага](docs/screenshots/shot-wizard.png) | ![harvest — справочник параметров](docs/screenshots/shot-pro.png) |
 
 Метрики поля публикует `python publish_dash.py` с машины фермы в
-изолированную ветку `gh-pages` (один amend-коммит, история `main`
-не растёт): рядом со `state.json` публикуется шифрованный
+каталог `docs/` ветки `main`. При конфликте публикация останавливается до следующего запуска. Вместе со `state.json` публикуется шифрованный
 `wallets.enc.json` (AES-256-GCM, ключ `WALLETS_KEY` только в env) —
 облачный BotForge-бот читает кошельки оттуда без нового провайдера.
 В `state.json` попадают и **агрегаты PnL последнего прогона** (успешных
@@ -159,7 +158,7 @@ docs/          — сайт: index.html (Главная), field.html (Поле),
 tools/         — verify_site.py (проверка сайта), shoot_site.py (скриншоты)
 abi/           — ABI-контракты (vibevibe.json, flop.json, arc.json)
 harvest.spec   — спецификация PyInstaller (сборка: build.bat)
-publish_dash.py — публикация state.json + шифрованного wallets.enc.json поля в ветку gh-pages
+publish_dash.py — публикация state.json + шифрованного wallets.enc.json поля в main/docs
 ```
 
 Архитектура каждого модуля — [§3 devdocs/core.md](devdocs/core.md).
