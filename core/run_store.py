@@ -30,12 +30,19 @@ def _check_archive(db: sqlite3.Connection, *, allow_empty: bool = False) -> None
     # Accept the initial unmarked QA-only format, but never wallet databases.
     if objects == [("qa_runs", "table")]:
         columns = db.execute("PRAGMA table_info(qa_runs)").fetchall()
-        if [column[1] for column in columns] == ["seq", "run_id", "report"]:
+        if (
+            [column[1] for column in columns] == ["seq", "run_id", "report"]
+            and columns[0][2].upper() == "INTEGER" and columns[0][5] == 1
+        ):
             # A legacy archive must actually enforce unique run IDs, not just
             # have the expected column names. Reject malformed archives intact.
             unique_id = db.execute("""
                 SELECT 1 FROM pragma_index_list('qa_runs') AS idx
                 WHERE idx."unique" = 1 AND idx.partial = 0
+                  -- seq must alias rowid so inserts receive increasing sequence
+                  -- numbers. A separate PK index (including INTEGER PRIMARY KEY
+                  -- DESC and WITHOUT ROWID) does not give us that guarantee.
+                  AND NOT EXISTS (SELECT 1 FROM pragma_index_list('qa_runs') WHERE origin = 'pk')
                   AND (SELECT count(*) FROM pragma_index_info(idx.name)) = 1
                   AND EXISTS (SELECT 1 FROM pragma_index_info(idx.name) WHERE name = 'run_id')
             """).fetchone()

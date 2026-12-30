@@ -127,7 +127,7 @@ def test_marked_archive_with_foreign_table_is_rejected(tmp_path):
 
 @pytest.mark.parametrize("payload", [
     "not JSON", "[]", "null", '{"schema_version":1,"status":"pass","steps":[]}',
-    "x" * (MAX_REPORT_BYTES + 1),
+    pytest.param("x" * (MAX_REPORT_BYTES + 1), id="oversized"),
 ])
 def test_corrupt_or_oversized_report_is_not_silently_returned(tmp_path, payload):
     path = tmp_path / "qa.db"
@@ -180,3 +180,20 @@ def test_pass_without_passing_evidence_rejected_on_write_and_read(tmp_path, step
         db.execute("UPDATE qa_runs SET report = ?", (json.dumps(invalid),))
     with pytest.raises(ValueError, match="Passing report requires"):
         recent_runs(path)
+
+
+@pytest.mark.parametrize("sequence", ["INTEGER", "TEXT PRIMARY KEY", "INTEGER PRIMARY KEY DESC"])
+def test_archive_rejects_sequences_not_assigned_by_sqlite(tmp_path, sequence):
+    path = tmp_path / "bad-seq.db"
+    previous = report()
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute(f"CREATE TABLE qa_runs (seq {sequence}, run_id TEXT UNIQUE, report TEXT)")
+        db.execute("INSERT INTO qa_runs (run_id, report) VALUES (?, ?)",
+                   (previous["run_id"], json.dumps(previous)))
+    with pytest.raises(ValueError, match="Not a Harvest"):
+        recent_runs(path)
+    with pytest.raises(ValueError, match="Not a Harvest"):
+        save_run(path, report())
+    with closing(sqlite3.connect(path)) as db:
+        assert db.execute("SELECT run_id FROM qa_runs").fetchall() == [(previous["run_id"],)]
+        assert db.execute("PRAGMA application_id").fetchone()[0] == 0
