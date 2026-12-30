@@ -237,6 +237,26 @@ class TestOpsFormat(unittest.TestCase):
         self.assertIn("[ok] #1", h)
         self.assertIn("Пусто", ops.fmt_history([]))
 
+    def test_malformed_cycle_history_keeps_valid_rows_and_unknown_metrics(self):
+        rows = [
+            {"id": 1, "errors": float("inf"), "duration_s": float("nan"),
+             "wallets": -2, "actions_ok": 2**60},
+            None,
+            {"id": 2, "errors": "bad", "duration_s": -1, "wallets": 1.5,
+             "actions_ok": True},
+            {"id": 3, "errors": 2, "duration_s": 9, "wallets": 3, "actions_ok": 5},
+        ]
+        text = ops.fmt_history(rows)
+        self.assertIn("[warn] #1", text)
+        self.assertIn("[warn] #2", text)
+        self.assertIn("[err 2] #3", text)
+        self.assertIn("9с · кошельков 3 · действий 5 · ошибок 2", text)
+        self.assertNotIn("inf", text)
+        self.assertNotIn("nan", text)
+        self.assertNotIn("[ok] #1", text)
+        self.assertIn("кошельков — · действий — · ошибок —", text)
+        self.assertIn("Пусто", ops.fmt_history("damaged"))
+
     def test_fmt_pnl(self):
         # пусто — прогона ещё не было
         self.assertIn("Пусто", ops.fmt_pnl(None))

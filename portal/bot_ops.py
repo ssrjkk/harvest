@@ -188,21 +188,37 @@ def fmt_doctor(data: dict) -> str:
     return "\n".join(lines)
 
 
+def _history_count(value: object) -> int | str:
+    # Unlike counters on the live summary, a historical record must not
+    # present missing or invalid metrics as a measured zero.
+    if isinstance(value, bool):
+        return "—"
+    number = snapshot_float(value)
+    if number is None or not 0 <= number <= 2**53 - 1 or not number.is_integer():
+        return "—"
+    return int(number)
+
+
 def fmt_history(rows: list[dict]) -> str:
     lines = ["<b>harvest // ИСТОРИЯ</b>", ""]
-    if not rows:
+    if not isinstance(rows, list) or not rows:
         lines.append("Пусто — циклы ещё не завершались.")
         lines.append(_FOOT)
         return "\n".join(lines)
     for row in rows[:8]:
-        errs = int(row.get("errors") or 0)
-        mark = "[ok]" if errs == 0 else f"[err {errs}]"
+        if not isinstance(row, dict):
+            lines.append("[warn] запись истории недоступна")
+            continue
+        errs = _history_count(row.get("errors"))
+        mark = "[warn]" if errs == "—" else ("[ok]" if errs == 0 else f"[err {errs}]")
+        duration = snapshot_float(row.get("duration_s"))
+        duration_text = f"{duration:.0f}с" if duration is not None and duration >= 0 else "—"
         started = str(row.get("started_at") or "-")[:19]
         lines.append(
             f"{mark} #{_esc(row.get('id'))} · {_esc(started)} · "
-            f"{float(row.get('duration_s') or 0):.0f}с · "
-            f"кошельков {_esc(row.get('wallets'))} · "
-            f"действий {_esc(row.get('actions_ok'))} · ошибок {_esc(errs)}"
+            f"{duration_text} · "
+            f"кошельков {_esc(_history_count(row.get('wallets')))} · "
+            f"действий {_esc(_history_count(row.get('actions_ok')))} · ошибок {_esc(errs)}"
         )
     lines.append(_FOOT)
     return "\n".join(lines)
