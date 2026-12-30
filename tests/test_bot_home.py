@@ -668,6 +668,23 @@ class TestStatusCard(unittest.IsolatedAsyncioTestCase):
             cells="o", total=10)
         self.assertTrue(png.startswith(b"\x89PNG"))
 
+    def test_render_nonfinite_status_and_pnl(self):
+        """A damaged numeric snapshot should produce the existing fallback card."""
+        from portal import status_card as _card
+
+        state = {"health_factor": float("inf"), "pnl": {
+            "actions_ok": float("inf"), "actions_fail": float("-inf"),
+            "farm_delta": float("nan"),
+        }}
+        expected = {"health_factor": 0.0, "pnl": {
+            "actions_ok": 0, "actions_fail": 0, "farm_delta": None,
+        }}
+        self.assertEqual(_card.render_card(state), _card.render_card(expected))
+        self.assertIn("RPC health: 0%", R.render_home({
+            "health_factor": float("inf"), "wallet_count": float("inf"),
+            "cycle": float("inf"), "pool": {"actions": float("inf"), "errors": float("inf")},
+        }))
+
     def test_palette_and_font_fallback(self):
         from portal import status_card as _card
 

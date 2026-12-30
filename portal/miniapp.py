@@ -16,6 +16,7 @@ import asyncio
 import hashlib
 import json
 import logging
+import math
 import secrets
 import time
 from datetime import UTC, datetime
@@ -219,8 +220,16 @@ async def _state_payload(
         mode, lang = "novice", "ru"
     try:
         health = float(stats.get("health_factor", 0.0) or 0.0)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         health = 0.0
+    if not math.isfinite(health):
+        health = 0.0
+    pnl = stats.get("pnl")
+    # Invalid numeric snapshots must not emit non-standard JSON or fabricated PnL.
+    try:
+        json.dumps(pnl, allow_nan=False)
+    except (TypeError, ValueError, OverflowError):
+        pnl = None
     return {
         "running": bool(stats.get("running")),
         "paused": bool(pool.get("paused")),
@@ -234,7 +243,7 @@ async def _state_payload(
         "wallet_count": total,
         "cells": cells,
         "cells_total": total,
-        "pnl": stats.get("pnl"),
+        "pnl": pnl,
         "mode": mode,
         "lang": lang,
         "updated_at": datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC"),

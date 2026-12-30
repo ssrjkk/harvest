@@ -166,11 +166,11 @@ def render_home(
     chain = esc(state.get("chain_id", "—"))
     try:
         health_pct = round(float(state.get("health_factor", 0.0) or 0.0) * 100)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         health_pct = 0
     try:
         total_n = int(cells_total or state.get("wallet_count") or 0)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         total_n = 0
     dist = {c: 0 for c in "iwoer"}
     for ch in str(cells or ""):
@@ -182,15 +182,15 @@ def render_home(
     bar = "▰" * filled + "▱" * (10 - filled)
     try:
         cycle_n = int(state.get("cycle") or 0)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         cycle_n = 0
     try:
         ok_n = int((state.get("pool") or {}).get("actions", state.get("actions", 0)) or 0)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         ok_n = 0
     try:
         err_n = int((state.get("pool") or {}).get("errors", state.get("errors", 0)) or 0)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         err_n = 0
     def f(n: int) -> str:
         return f"{n:,}".replace(",", " " if not en else ",")
@@ -230,7 +230,7 @@ def fmt_uptime(seconds: object) -> str:
         return "—"
     try:
         s = int(float(seconds or 0))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return "—"
     if s <= 0:
         return "—"

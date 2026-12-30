@@ -485,6 +485,24 @@ class TestMiniGaps(MiniBase):
         resp4 = await client4.get("/api/miniapp/state", headers=self._h(_init()))
         self.assertEqual((await resp4.json())["health_factor"], 0.0)
 
+    async def test_state_bad_health_remains_valid_json(self):
+        class _NonfiniteHealth(_Daemon):
+            async def statistics(self):
+                state = await super().statistics()
+                state["health_factor"] = float("nan")
+                state["pnl"] = {"farm_delta": float("inf")}
+                return state
+
+        client = await self._client(daemon=_NonfiniteHealth())
+        resp = await client.get("/api/miniapp/state", headers=self._h(_init()))
+        self.assertEqual(resp.status, 200)
+        body = await resp.text()
+        self.assertNotIn("NaN", body)
+        self.assertNotIn("Infinity", body)
+        data = await resp.json()
+        self.assertEqual(data["health_factor"], 0.0)
+        self.assertIsNone(data["pnl"])
+
     async def test_zero_user_id_denied(self):
         client = await self._client()
         init = _sign({"user": json.dumps({"id": 0}),
