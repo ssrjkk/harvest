@@ -849,7 +849,7 @@ if HAS_BOT:
             bar100 = bot_telegram._progress_bar(10, 10, "x", 5)
             self.assertIn("▰▰▰▰▰ 100% (10/10)", bar100)
             bad = bot_telegram._progress_bar("a", "<b>x</b>", "x")
-            self.assertIn("0% (0/0)", bad)
+            self.assertIn("— (—/—)", bad)
 
         async def test_wallets_page_formatting(self):
             w = [

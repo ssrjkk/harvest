@@ -194,7 +194,7 @@ class TestOpsFormat(unittest.TestCase):
         broken = {"running": True, "health_factor": "bad", "wallet_count": float("inf"),
                   "pool": {"actions": float("inf"), "errors": float("nan"), "cycles": -1},
                   "db": "damaged"}
-        self.assertIn("действия  0 · ошибки 0", ops.fmt_status(broken))
+        self.assertIn("действия  — · ошибки —", ops.fmt_status(broken))
         self.assertIn("health: —", ops.fmt_doctor(broken))
         for text in (ops.fmt_status(broken), ops.fmt_stats(broken), ops.fmt_doctor(broken)):
             self.assertNotIn("inf", text)
@@ -207,11 +207,32 @@ class TestOpsFormat(unittest.TestCase):
         self.assertEqual(ops.snapshot_count(10**30), 0)
         self.assertEqual(ops.snapshot_count("12"), 12)
 
+    def test_partial_report_does_not_pretend_missing_metrics_are_zero(self):
+        self.assertIn("действия  80 · ошибки —", ops.fmt_status(self._data(
+            pool={"actions": 80, "errors": float("nan"), "cycles": 4})))
+        self.assertIn("успех     —", ops.fmt_status(self._data(
+            pool={"actions": 80, "errors": None, "cycles": 4})))
+        self.assertIn("0.0%", ops.fmt_status(self._data(pool={"actions": 0, "errors": 5, "cycles": 1})))
+        self.assertIn("успех     —", ops.fmt_status(self._data(pool={"actions": 0, "errors": 0, "cycles": 0})))
+        self.assertIn("отказов: — (—)", ops.fmt_pnl({"actions_ok": 1, "actions_fail": None}))
+        self.assertIn("отказов: 0 (100.0%)", ops.fmt_pnl({"actions_ok": 1, "actions_fail": 0}))
+        self.assertIn("отказов: 0 (—)", ops.fmt_pnl({"actions_ok": 0, "actions_fail": 0}))
+        self.assertIn("health: —", ops.fmt_doctor(self._data(health_factor=None)))
+        self.assertIn("health 0.00", ops.fmt_doctor(self._data(health_factor=0.0)))
+        self.assertIn("счётчики действий или ошибок недоступны",
+                      ops.fmt_doctor(self._data(pool={"actions": 1, "errors": None})))
+        self.assertIn("накоплено много ошибок",
+                      ops.fmt_doctor(self._data(pool={"actions": 1, "errors": 100})))
+        self.assertIn("— (2/—)", ops._progress_bar(2, None))
+        self.assertIn("— (—/2)", ops._progress_bar(None, 2))
+        self.assertIn("—", ops.fmt_stats(self._data(pool={"actions": 1.5, "errors": True})))
+
     def test_progress_bar_stays_bounded_for_inconsistent_counts(self):
         text = ops._progress_bar(200, 2)
         self.assertEqual(text.count("▱"), 10)
         self.assertIn("— (200/2)", text)
-        self.assertIn("0% (0/0)", ops._progress_bar(float("inf"), float("nan")))
+        self.assertIn("— (—/—)", ops._progress_bar(float("inf"), float("nan")))
+        self.assertIn("0% (0/0)", ops._progress_bar(0, 0))
 
     def test_status_stopped(self):
         s = ops.fmt_status(self._data(running=False, pool={}))

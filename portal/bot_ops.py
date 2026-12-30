@@ -74,8 +74,28 @@ def snapshot_count(value: object) -> int:
     return count if 0 <= count <= 2**53 - 1 else 0
 
 
+def _known_count(value: object) -> int | None:
+    """A report must distinguish unavailable counts from a measured zero."""
+    if isinstance(value, bool):
+        return None
+    number = snapshot_float(value)
+    if number is None or not 0 <= number <= 2**53 - 1 or not number.is_integer():
+        return None
+    return int(number)
+
+
+def _count_text(value: int | None) -> int | str:
+    return "—" if value is None else value
+
+
 def _display_count(value: object) -> object:
-    return snapshot_count(value) if isinstance(value, (int, float)) else value
+    return _count_text(_known_count(value)) if isinstance(value, (int, float)) else value
+
+
+def _success_rate(ok: int | None, errors: int | None) -> str:
+    if ok is None or errors is None or ok + errors == 0:
+        return "—"
+    return f"{ok / (ok + errors) * 100:.1f}%"
 
 
 def snapshot_mapping(value: object) -> dict:
@@ -95,12 +115,11 @@ def fmt_status(data: dict) -> str:
     data = snapshot_mapping(data)
     pool = snapshot_mapping(data.get("pool"))
     db = snapshot_mapping(data.get("db"))
-    actions = snapshot_count(pool.get("actions"))
-    errors = snapshot_count(pool.get("errors"))
-    cycles = snapshot_count(pool.get("cycles"))
-    total = actions + errors
-    rate = f"{actions / total * 100:.1f}%" if total else "—"
-    per_cycle = f"{actions / cycles:.1f}" if cycles else "—"
+    actions = _known_count(pool.get("actions"))
+    errors = _known_count(pool.get("errors"))
+    cycles = _known_count(pool.get("cycles"))
+    rate = _success_rate(actions, errors)
+    per_cycle = f"{actions / cycles:.1f}" if actions is not None and cycles else "—"
     state = _state_mark(bool(data.get("running")), bool(pool.get("paused")))
     hf_raw = data.get("health_factor")
     health = snapshot_float(hf_raw)
@@ -110,12 +129,12 @@ def fmt_status(data: dict) -> str:
         f"состояние: <b>{state}</b> · health: <b>{hf_txt}</b>",
         "<pre>"
         f"кошельки  {_esc(_display_count(data.get('wallet_count', '-')))}\n"
-        f"действия  {_esc(actions)} · ошибки {_esc(errors)}\n"
+        f"действия  {_esc(_count_text(actions))} · ошибки {_esc(_count_text(errors))}\n"
         f"успех     {_esc(rate)} · сред/цикл {_esc(per_cycle)}\n"
-        f"циклы     {_esc(cycles)} · история {_esc(_display_count(db.get('cycles', '-')))}\n"
-        f"воркеры   {_esc(_display_count(pool.get('dyn_workers', '-')))}"
+        f"циклы     {_esc(_count_text(cycles))} · история {_esc(_count_text(_known_count(db.get('cycles'))))}\n"
+        f"воркеры   {_esc(_count_text(_known_count(pool.get('dyn_workers'))))}"
         "</pre>",
-        _progress_bar(pool.get("processed", 0), data.get("wallet_count", 0)),
+        _progress_bar(pool.get("processed"), data.get("wallet_count")),
         _FOOT,
     ]
     return "\n".join(lines)
@@ -132,14 +151,14 @@ def fmt_stats(data: dict) -> str:
         f"состояние: <b>{state}</b>",
         "<pre>"
         f"кошельки  {_esc(_display_count(data.get('wallet_count', '-')))}\n"
-        f"циклы     {_esc(_display_count(pool.get('cycles', 0)))}\n"
-        f"действия  {_esc(_display_count(pool.get('actions', 0)))}\n"
-        f"ошибки    {_esc(_display_count(pool.get('errors', 0)))}\n"
-        f"дропы     {_esc(_display_count(pool.get('dropped', 0)))}\n"
-        f"воркеры   {_esc(_display_count(pool.get('dyn_workers', '-')))}\n"
-        f"история   {_esc(_display_count(db.get('cycles', '-')))}"
+        f"циклы     {_esc(_count_text(_known_count(pool.get('cycles'))))}\n"
+        f"действия  {_esc(_count_text(_known_count(pool.get('actions'))))}\n"
+        f"ошибки    {_esc(_count_text(_known_count(pool.get('errors'))))}\n"
+        f"дропы     {_esc(_count_text(_known_count(pool.get('dropped'))))}\n"
+        f"воркеры   {_esc(_count_text(_known_count(pool.get('dyn_workers'))))}\n"
+        f"история   {_esc(_count_text(_known_count(db.get('cycles'))))}"
         "</pre>",
-        _progress_bar(pool.get("processed", 0), data.get("wallet_count", 0)),
+        _progress_bar(pool.get("processed"), data.get("wallet_count")),
         _FOOT,
     ]
     return "\n".join(lines)
@@ -149,7 +168,7 @@ def fmt_doctor(data: dict) -> str:
     data = snapshot_mapping(data)
     pool = snapshot_mapping(data.get("pool"))
     db = snapshot_mapping(data.get("db"))
-    health = snapshot_float(data.get("health_factor", 0.0) or 0.0)
+    health = snapshot_float(data.get("health_factor"))
     health_text = f"{health:.2f}" if health is not None else "—"
     problems: list[str] = []
     if not data.get("running"):
@@ -157,11 +176,15 @@ def fmt_doctor(data: dict) -> str:
     if not pool:
         problems.append("ядро фермы не подключено")
     if pool:
-        if health and health < 0.5:
+        if health is None:
+            problems.append("health неизвестен")
+        elif health < 0.5:
             problems.append(f"сеть деградировала (health {health:.2f})")
-        errors = snapshot_count(pool.get("errors"))
-        actions = snapshot_count(pool.get("actions"))
-        if errors and errors > actions * 0.5 + 50:
+        errors = _known_count(pool.get("errors"))
+        actions = _known_count(pool.get("actions"))
+        if errors is None or actions is None:
+            problems.append("счётчики действий или ошибок недоступны")
+        elif errors > actions * 0.5 + 50:
             problems.append("накоплено много ошибок")
     lines = [
         "<b>harvest // ДОКТОР</b>",
@@ -173,11 +196,11 @@ def fmt_doctor(data: dict) -> str:
     ]
     if pool:
         lines.append(
-            f"циклы: <b>{_esc(_display_count(pool.get('cycles', 0)))}</b> · "
-            f"действия: <b>{_esc(_display_count(pool.get('actions', 0)))}</b> · "
-            f"ошибки: <b>{_esc(_display_count(pool.get('errors', 0)))}</b>"
+            f"циклы: <b>{_esc(_count_text(_known_count(pool.get('cycles'))))}</b> · "
+            f"действия: <b>{_esc(_count_text(_known_count(pool.get('actions'))))}</b> · "
+            f"ошибки: <b>{_esc(_count_text(_known_count(pool.get('errors'))))}</b>"
         )
-    lines.append(f"история БД: <b>{_esc(_display_count(db.get('cycles', 0)))}</b> циклов")
+    lines.append(f"история БД: <b>{_esc(_count_text(_known_count(db.get('cycles'))))}</b> циклов")
     lines.append("")
     if problems:
         lines.append("[warn] замечания:")
@@ -189,14 +212,7 @@ def fmt_doctor(data: dict) -> str:
 
 
 def _history_count(value: object) -> int | str:
-    # Unlike counters on the live summary, a historical record must not
-    # present missing or invalid metrics as a measured zero.
-    if isinstance(value, bool):
-        return "—"
-    number = snapshot_float(value)
-    if number is None or not 0 <= number <= 2**53 - 1 or not number.is_integer():
-        return "—"
-    return int(number)
+    return _count_text(_known_count(value))
 
 
 def fmt_history(rows: list[dict]) -> str:
@@ -231,11 +247,10 @@ def fmt_pnl(snap: dict | None) -> str:
         lines.append("Пусто — прогона с отчётом ещё не было.")
         lines.append(_FOOT)
         return "\n".join(lines)
-    ok = snapshot_count(snap.get("actions_ok"))
-    fail = snapshot_count(snap.get("actions_fail"))
-    total = ok + fail
-    rate = (ok / total * 100) if total else 0.0
-    lines.append(f"Успешных действий: {_esc(ok)} · отказов: {_esc(fail)} ({rate:.1f}%)")
+    ok = _known_count(snap.get("actions_ok"))
+    fail = _known_count(snap.get("actions_fail"))
+    rate = _success_rate(ok, fail)
+    lines.append(f"Успешных действий: {_esc(_count_text(ok))} · отказов: {_esc(_count_text(fail))} ({rate})")
 
     def _delta(v):
         number = snapshot_float(v)
@@ -302,9 +317,11 @@ def fmt_networks(networks: list[dict]) -> str:
 
 def _progress_bar(done: int, total: int, label: str = "", width: int = 10) -> str:
     """Прогресс-бар: ▰▰▰▱▱ 60% (12/20)."""
-    total = snapshot_count(total)
-    done = snapshot_count(done)
-    if done > total:
+    total = _known_count(total)
+    done = _known_count(done)
+    if done is None or total is None:
+        bar = f"{'▱' * width} — ({_count_text(done)}/{_count_text(total)})"
+    elif done > total:
         # A mixed or inconsistent snapshot has no meaningful percentage.
         # Never expand the glyph bar beyond its configured display width.
         bar = f"{'▱' * width} — ({done}/{total})"
