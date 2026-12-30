@@ -668,6 +668,12 @@ class TestStatusCard(unittest.IsolatedAsyncioTestCase):
             cells="o", total=10)
         self.assertTrue(png.startswith(b"\x89PNG"))
 
+    def test_home_bad_pool_falls_back_to_top_level_counts(self):
+        state = {"pool": "damaged", "actions": 12, "errors": 3}
+        self.assertEqual(R.render_home(state), R.render_home({
+            "actions": 12, "errors": 3,
+        }))
+
     def test_render_nonfinite_status_and_pnl(self):
         """A damaged numeric snapshot should produce the existing fallback card."""
         from portal import status_card as _card

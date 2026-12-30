@@ -184,12 +184,15 @@ def render_home(
         cycle_n = int(state.get("cycle") or 0)
     except (TypeError, ValueError, OverflowError):
         cycle_n = 0
+    pool = state.get("pool")
+    if not isinstance(pool, dict):
+        pool = {}
     try:
-        ok_n = int((state.get("pool") or {}).get("actions", state.get("actions", 0)) or 0)
+        ok_n = int(pool.get("actions", state.get("actions", 0)) or 0)
     except (TypeError, ValueError, OverflowError):
         ok_n = 0
     try:
-        err_n = int((state.get("pool") or {}).get("errors", state.get("errors", 0)) or 0)
+        err_n = int(pool.get("errors", state.get("errors", 0)) or 0)
     except (TypeError, ValueError, OverflowError):
         err_n = 0
     def f(n: int) -> str:

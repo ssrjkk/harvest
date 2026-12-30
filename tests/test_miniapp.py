@@ -485,6 +485,46 @@ class TestMiniGaps(MiniBase):
         resp4 = await client4.get("/api/miniapp/state", headers=self._h(_init()))
         self.assertEqual((await resp4.json())["health_factor"], 0.0)
 
+    async def test_state_bad_counts_remain_valid_json(self):
+        class _BadCounts(_Daemon):
+            async def statistics(self):
+                state = await super().statistics()
+                state["pool"] = {"cycles": float("nan"), "errors": float("inf"),
+                                 "dyn_workers": -1}
+                return state
+
+            async def wallet_cells(self):
+                return None, float("inf")
+
+        client = await self._client(daemon=_BadCounts())
+        resp = await client.get("/api/miniapp/state", headers=self._h(_init()))
+        self.assertEqual(resp.status, 200)
+        self.assertNotIn("NaN", await resp.text())
+        self.assertNotIn("Infinity", await resp.text())
+        data = await resp.json()
+        for key in ("cycle", "errors", "workers", "wallet_count", "cells_total"):
+            self.assertEqual(data[key], 0)
+        self.assertEqual(data["cells"], "")
+
+    async def test_state_bad_pool_and_failed_cell_lookup(self):
+        class _BadPool(_Daemon):
+            async def statistics(self):
+                return {"pool": "damaged", "wallet_count": float("inf")}
+
+            async def wallet_cells(self):
+                raise RuntimeError("synthetic failure")
+
+            def networks_info(self):
+                return [None, 123]
+
+        client = await self._client(daemon=_BadPool())
+        resp = await client.get("/api/miniapp/state", headers=self._h(_init()))
+        self.assertEqual(resp.status, 200)
+        data = await resp.json()
+        self.assertEqual(data["cycle"], 0)
+        self.assertEqual(data["wallet_count"], 0)
+        self.assertEqual(data["cells"], "")
+
     async def test_state_bad_health_remains_valid_json(self):
         class _NonfiniteHealth(_Daemon):
             async def statistics(self):
