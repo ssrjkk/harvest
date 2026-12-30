@@ -866,6 +866,38 @@ class TestLegacyGaps(unittest.IsolatedAsyncioTestCase):
         with mock.patch.object(_bs, "get_settings", side_effect=RuntimeError("db")):
             self.assertEqual(await bt._mode_lang(mock.Mock(), 123), ("novice", "ru"))
 
+    async def test_home_state_damaged_snapshot_is_renderable(self):
+        import portal.bot_telegram as bt
+
+        class _Damaged:
+            async def statistics(self):
+                return {"running": True, "pool": "damaged", "wallet_count": float("inf")}
+
+            def networks_info(self):
+                return [None, 42]
+
+            async def wallet_cells(self):
+                raise RuntimeError("synthetic failure")
+
+        state = await bt._home_state(_Damaged())
+        self.assertTrue(state["running"])
+        self.assertEqual(state["wallet_count"], 0)
+        self.assertEqual(state["_cells"], "")
+        self.assertEqual(state["_total"], 0)
+        self.assertFalse(state["paused"])
+
+        class _BadCells(_Damaged):
+            async def statistics(self):
+                return None
+
+            async def wallet_cells(self):
+                return None, 5
+
+        state2 = await bt._home_state(_BadCells())
+        self.assertEqual(state2["_cells"], "")
+        self.assertEqual(state2["wallet_count"], 5)
+        self.assertFalse(state2["running"])
+
     async def test_home_state_fallbacks(self):
         import portal.bot_telegram as bt
 

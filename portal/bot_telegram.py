@@ -984,7 +984,8 @@ async def _home_state(daemon: FarmDaemon) -> dict:
         stats = await daemon.statistics()
     except Exception:  # noqa: BLE001
         stats = {"running": False}
-    pool = stats.get("pool", {}) or {}
+    stats = _bot_ops.snapshot_mapping(stats)
+    pool = _bot_ops.snapshot_mapping(stats.get("pool"))
     slug = str(stats.get("network") or "")
     name, chain = slug or "—", ""
     try:
@@ -994,6 +995,8 @@ async def _home_state(daemon: FarmDaemon) -> dict:
     if not isinstance(infos, list):
         infos = []
     for n in infos:
+        if not isinstance(n, dict):
+            continue
         if (slug and n.get("slug") == slug) or (not slug and n.get("current")):
             name = str(n.get("name") or n.get("slug") or "—")
             chain = n.get("chain_id", "")
@@ -1002,15 +1005,12 @@ async def _home_state(daemon: FarmDaemon) -> dict:
     try:
         cells, total = await daemon.wallet_cells()
     except Exception:  # noqa: BLE001
-        try:
-            total = int(stats.get("wallet_count") or 0)
-        except (TypeError, ValueError):
-            total = 0
+        total = _bot_ops.snapshot_count(stats.get("wallet_count"))
         cells = ("w" if stats.get("running") else "i") * min(total, 100)
-    try:
-        count = int(stats.get("wallet_count") or total or 0)
-    except (TypeError, ValueError):
-        count = total
+    total = _bot_ops.snapshot_count(total)
+    if not isinstance(cells, str):
+        cells = ""
+    count = _bot_ops.snapshot_count(stats.get("wallet_count")) or total
     started = getattr(daemon, "_started_at", None)
     uptime_s = (time.monotonic() - started) if isinstance(started, (int, float)) else 0
     return {

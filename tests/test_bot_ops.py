@@ -190,6 +190,29 @@ class TestOpsFormat(unittest.TestCase):
         evil = self._data(wallet_count="<b>x</b>")
         self.assertIn("&lt;b&gt;x&lt;/b&gt;", ops.fmt_status(evil))
 
+    def test_malformed_status_and_pnl_do_not_crash(self):
+        broken = {"running": True, "health_factor": "bad", "wallet_count": float("inf"),
+                  "pool": {"actions": float("inf"), "errors": float("nan"), "cycles": -1},
+                  "db": "damaged"}
+        self.assertIn("действия  0 · ошибки 0", ops.fmt_status(broken))
+        self.assertIn("health: —", ops.fmt_doctor(broken))
+        for text in (ops.fmt_status(broken), ops.fmt_stats(broken), ops.fmt_doctor(broken)):
+            self.assertNotIn("inf", text)
+            self.assertNotIn("nan", text)
+        self.assertIn("[RUN]", ops.fmt_stats({"running": True, "pool": "damaged"}))
+        pnl = ops.fmt_pnl({"actions_ok": float("inf"), "actions_fail": float("nan"),
+                           "farm_delta": float("inf"), "by_reason": 17})
+        self.assertIn("Δ прогона: —", pnl)
+        self.assertNotIn("+inf", pnl)
+        self.assertEqual(ops.snapshot_count(10**30), 0)
+        self.assertEqual(ops.snapshot_count("12"), 12)
+
+    def test_progress_bar_stays_bounded_for_inconsistent_counts(self):
+        text = ops._progress_bar(200, 2)
+        self.assertEqual(text.count("▱"), 10)
+        self.assertIn("— (200/2)", text)
+        self.assertIn("0% (0/0)", ops._progress_bar(float("inf"), float("nan")))
+
     def test_status_stopped(self):
         s = ops.fmt_status(self._data(running=False, pool={}))
         self.assertIn("[STOP]", s)

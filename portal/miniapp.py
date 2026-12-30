@@ -183,17 +183,6 @@ def consume_confirm(secret: str, token: str, tg_id: int, action: str) -> bool:
 # ---------- сборка состояния (те же источники, что у бота и сайта) ----------
 
 
-def _snapshot_count(value: object) -> int:
-    """Normalize count fields before they reach JSON or the browser."""
-    try:
-        count = int(value or 0)
-    except (TypeError, ValueError, OverflowError):
-        return 0
-    # The UI consumes JavaScript numbers; don't emit damaged negative or
-    # unrepresentable counts.
-    return count if 0 <= count <= 2**53 - 1 else 0
-
-
 async def _state_payload(
     daemon: FarmDaemon, tg_id: int, db_path: str | None
 ) -> dict:
@@ -228,7 +217,7 @@ async def _state_payload(
     except Exception:  # noqa: BLE001
         total = stats.get("wallet_count", 0)
         cells = ""
-    total = _snapshot_count(total)
+    total = _bot_ops.snapshot_count(total)
     if not isinstance(cells, str):
         cells = ""
     try:
@@ -254,11 +243,11 @@ async def _state_payload(
         "paused": bool(pool.get("paused")),
         "network": name,
         "chain_id": chain,
-        "cycle": _snapshot_count(pool.get("cycles")),
+        "cycle": _bot_ops.snapshot_count(pool.get("cycles")),
         "cycles_total": None,
-        "errors": _snapshot_count(pool.get("errors")),
+        "errors": _bot_ops.snapshot_count(pool.get("errors")),
         "health_factor": health,
-        "workers": _snapshot_count(pool.get("dyn_workers")),
+        "workers": _bot_ops.snapshot_count(pool.get("dyn_workers")),
         "wallet_count": total,
         "cells": cells,
         "cells_total": total,
