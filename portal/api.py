@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import math
 import os
 import secrets
 import threading
@@ -561,12 +562,23 @@ async def api_links(request: web.Request) -> web.Response:
     return _json(load_links(cfg.links_path))
 
 
+def _json_status(value):
+    """Keep status frames standard JSON; unknown numeric readings stay null."""
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    if isinstance(value, dict):
+        return {key: _json_status(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_status(item) for item in value]
+    return value
+
+
 async def api_stats(request: web.Request) -> web.Response:
     """Живой срез фермы плюс честный ответ про Telegram-бота."""
     _require_user(request)
     daemon: FarmDaemon = request.app[KEY_DAEMON]
     data = await daemon.statistics()
-    return _json({**data, "bot": bot_health.status()})
+    return _json(_json_status({**data, "bot": bot_health.status()}))
 
 
 async def api_farm_action(request: web.Request) -> web.Response:
@@ -1191,7 +1203,7 @@ async def _cached_statistics(app: web.Application, daemon: FarmDaemon) -> dict:
     cached = ops.get("stats_cache")
     if cached is not None and now - cached[0] < WS_PUSH_S:
         return cached[1]
-    stats = await daemon.statistics()
+    stats = _json_status(await daemon.statistics())
     ops["stats_cache"] = (now, stats)
     return stats
 

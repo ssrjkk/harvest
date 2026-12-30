@@ -13,9 +13,15 @@ const tablesRefreshMs = refreshMs * 3;
 function esc(v) {
   return String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
 }
+function metricNumber(value) {
+  if (typeof value !== "number" &&
+      (typeof value !== "string" || !value.trim())) return null;
+  const n = Number(value);
+  return Number.isFinite(n) ? n : null;
+}
 function fmt(n) {
-  n = Number(n);
-  if (!isFinite(n)) return "—";
+  n = metricNumber(n);
+  if (n === null) return "—";
   if (Math.abs(n) >= 1e6) return (n / 1e6).toFixed(2) + "M";
   if (Math.abs(n) >= 1e3) return (n / 1e3).toFixed(1) + "K";
   return String(Math.round(n * 100) / 100);
@@ -184,11 +190,15 @@ async function netAction(slug, action) {
 /* ── STATE RENDER ───────────────────────────────────────────── */
 function renderState(s) {
   const pool = s.pool || {};
-  const total = (pool.actions ?? 0) + (pool.errors ?? 0);
-  const rate = total > 0 ? (pool.actions / total * 100) : null;
+  const actions = metricNumber(pool.actions), errors = metricNumber(pool.errors);
+  const cycles = metricNumber(pool.cycles), health = metricNumber(s.health_factor);
+  const total = actions !== null && errors !== null ? actions + errors : null;
+  const rate = total !== null && total > 0 ? (actions / total * 100) : null;
+  const healthText = health === null ? "—" : health.toFixed(2);
 
   $("cActions").textContent = fmt(pool.actions);
-  $("sActions").textContent = "за цикл " + fmt((pool.actions ?? 0) / Math.max(pool.cycles || 1, 1));
+  $("sActions").textContent = "за цикл " + (actions === null || cycles === null
+    ? "—" : fmt(actions / Math.max(cycles, 1)));
 
   $("sRate").textContent = rate === null ? "—" : rate.toFixed(1) + "%";
   $("sRateSub").textContent = rate !== null ? fmt(total) + " всего" : "—";
@@ -203,10 +213,10 @@ function renderState(s) {
   $("cProcessed").textContent = fmt(pool.processed);
   $("sProcessed").textContent = "из " + fmt(s.wallet_count);
   $("cWorkers").textContent = fmt(pool.dyn_workers ?? 0);
-  $("sWorkers").textContent = "health " + (s.health_factor ?? 1).toFixed(2);
+  $("sWorkers").textContent = "health " + healthText;
 
   const pct = rate === null ? 0 : rate;
-  $("progressPct").textContent = pct.toFixed(1) + "%";
+  $("progressPct").textContent = rate === null ? "—" : pct.toFixed(1) + "%";
   $("successBar").style.width = pct + "%";
 
   const dot = $("dot"), st = $("statusText");
@@ -225,7 +235,7 @@ function renderState(s) {
     st.textContent = "running";
   }
 
-  $("healthText").textContent = (s.health_factor ?? 1).toFixed(2);
+  $("healthText").textContent = healthText;
   $("updatedText").textContent = new Date().toLocaleTimeString("ru-RU");
 
   if (s.network) {
@@ -243,9 +253,9 @@ function renderPnl(p) {
   if (!panel) return;
   if (!p || typeof p !== "object") { panel.hidden = true; return; }
   panel.hidden = false;
-  const ok = Number(p.actions_ok || 0);
-  const fail = Number(p.actions_fail || 0);
-  const total = ok + fail;
+  const ok = metricNumber(p.actions_ok);
+  const fail = metricNumber(p.actions_fail);
+  const total = ok !== null && fail !== null ? ok + fail : null;
   $("pnlOk").textContent = fmt(ok);
   $("pnlFail").textContent = fmt(fail);
   $("pnlRate").textContent = total ? (ok / total * 100).toFixed(1) + "%" : "—";
@@ -253,8 +263,8 @@ function renderPnl(p) {
   const setDelta = (id, v) => {
     const n = $(id);
     if (!n) return;
-    const num = Number(v);
-    if (!isFinite(num)) { n.textContent = "—"; n.className = "metric-value"; return; }
+    const num = metricNumber(v);
+    if (num === null) { n.textContent = "—"; n.className = "metric-value"; return; }
     n.textContent = (num > 0 ? "+" : "") + num.toFixed(6);
     n.className = "metric-value " + (num > 0 ? "pos" : (num < 0 ? "neg" : ""));
   };
@@ -516,9 +526,11 @@ async function loadMetrics() {
 }
 
 function pushSample(pool) {
-  actionsSeries.push(pool.actions ?? 0);
-  errorsSeries.push(pool.errors ?? 0);
-  procSeries.push(pool.processed ?? 0);
+  const values = [pool.actions, pool.errors, pool.processed].map(metricNumber);
+  if (values.some(v => v === null)) return;
+  actionsSeries.push(values[0]);
+  errorsSeries.push(values[1]);
+  procSeries.push(values[2]);
   if (actionsSeries.length > 60) {
     actionsSeries.shift(); errorsSeries.shift(); procSeries.shift();
   }
