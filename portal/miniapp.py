@@ -16,7 +16,6 @@ import asyncio
 import hashlib
 import json
 import logging
-import math
 import secrets
 import time
 from datetime import UTC, datetime
@@ -215,9 +214,9 @@ async def _state_payload(
     try:
         cells, total = await daemon.wallet_cells()
     except Exception:  # noqa: BLE001
-        total = stats.get("wallet_count", 0)
+        total = stats.get("wallet_count")
         cells = ""
-    total = _bot_ops.snapshot_count(total)
+    total = _bot_ops.snapshot_count_or_none(total)
     if not isinstance(cells, str):
         cells = ""
     try:
@@ -226,12 +225,8 @@ async def _state_payload(
         mode, lang = await _bs.get_settings(db_path, tg_id)
     except Exception:  # noqa: BLE001
         mode, lang = "novice", "ru"
-    try:
-        health = float(stats.get("health_factor", 0.0) or 0.0)
-    except (TypeError, ValueError, OverflowError):
-        health = 0.0
-    if not math.isfinite(health):
-        health = 0.0
+    # Unknown and invalid readings are JSON null, not a measured zero.
+    health = _bot_ops.snapshot_float(stats.get("health_factor"))
     pnl = stats.get("pnl")
     # Invalid numeric snapshots must not emit non-standard JSON or fabricated PnL.
     try:
@@ -243,11 +238,11 @@ async def _state_payload(
         "paused": bool(pool.get("paused")),
         "network": name,
         "chain_id": chain,
-        "cycle": _bot_ops.snapshot_count(pool.get("cycles")),
+        "cycle": _bot_ops.snapshot_count_or_none(pool.get("cycles")),
         "cycles_total": None,
-        "errors": _bot_ops.snapshot_count(pool.get("errors")),
+        "errors": _bot_ops.snapshot_count_or_none(pool.get("errors")),
         "health_factor": health,
-        "workers": _bot_ops.snapshot_count(pool.get("dyn_workers")),
+        "workers": _bot_ops.snapshot_count_or_none(pool.get("dyn_workers")),
         "wallet_count": total,
         "cells": cells,
         "cells_total": total,

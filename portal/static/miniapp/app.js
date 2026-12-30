@@ -239,15 +239,31 @@
     if (s.running && s.paused) return "[PAUSE]";
     return s.running ? "[RUN]" : "[STOP]";
   }
+  function metricNumber(value) {
+    if (value === null || value === undefined ||
+        (typeof value !== "number" && typeof value !== "string") ||
+        (typeof value === "string" && !value.trim())) return null;
+    var n = Number(value);
+    return Number.isFinite(n) ? n : null;
+  }
+  function metricCountText(value) {
+    var n = metricNumber(value);
+    return n !== null && Number.isSafeInteger(n) && n >= 0 ? String(n) : "—";
+  }
+  function metricFixed(value, digits, signed) {
+    var n = metricNumber(value);
+    if (n === null) return "—";
+    return (signed && n > 0 ? "+" : "") + n.toFixed(digits);
+  }
   function renderField(s) {
     lang = s.lang || lang;
     $("tmaSub").textContent = mark(s) + " " + (s.network || "—") + " · " + (s.chain_id || "—");
-    var h = '<div class="tma-card"><div class="tma-kv"><span>' + esc(tr("wallets")) + '</span><b>' + esc(s.wallet_count) +
-      '</b></div><div class="tma-kv"><span>' + esc(tr("cycle")) + '</span><b>' + esc(s.cycle) + " / ∞</b></div>" +
-      '<div class="tma-kv"><span>' + esc(tr("errors")) + '</span><b>' + esc(s.errors) + "</b></div>" +
-      '<div class="tma-kv"><span>' + esc(tr("health")) + '</span><b>' + Number(s.health_factor || 0).toFixed(2) + "</b></div>";
+    var h = '<div class="tma-card"><div class="tma-kv"><span>' + esc(tr("wallets")) + '</span><b>' + esc(metricCountText(s.wallet_count)) +
+      '</b></div><div class="tma-kv"><span>' + esc(tr("cycle")) + '</span><b>' + esc(metricCountText(s.cycle)) + " / ∞</b></div>" +
+      '<div class="tma-kv"><span>' + esc(tr("errors")) + '</span><b>' + esc(metricCountText(s.errors)) + "</b></div>" +
+      '<div class="tma-kv"><span>' + esc(tr("health")) + '</span><b>' + metricFixed(s.health_factor, 2, false) + "</b></div>";
     if (s.mode === "pro") {
-      h += '<div class="tma-kv"><span>workers</span><b>' + esc(s.workers) + "</b></div>";
+      h += '<div class="tma-kv"><span>workers</span><b>' + esc(metricCountText(s.workers)) + "</b></div>";
     } else {
       h += "<p>" + esc(tr("hintNovice")) + "</p>";
     }
@@ -257,11 +273,10 @@
       '<p>' + esc(tr("updated")) + ' ' + esc(s.updated_at) + "</p>";
     // PnL последнего прогона (агрегаты, без адресов кошельков).
     if (s.pnl && typeof s.pnl === "object") {
-      var farm = Number(s.pnl.farm_delta);
-      var dFarm = isFinite(farm) ? (farm > 0 ? "+" : "") + farm.toFixed(6) : "—";
+      var dFarm = metricFixed(s.pnl.farm_delta, 6, true);
       h += '<div class="tma-card"><div class="tma-kv"><span>' + esc(tr("pnlTitle")) + "</span><b>" +
-        esc(s.pnl.actions_ok || 0) + " " + esc(tr("pnlOk")) + " · " +
-        esc(s.pnl.actions_fail || 0) + " " + esc(tr("pnlFail")) + "</b></div>" +
+        esc(metricCountText(s.pnl.actions_ok)) + " " + esc(tr("pnlOk")) + " · " +
+        esc(metricCountText(s.pnl.actions_fail)) + " " + esc(tr("pnlFail")) + "</b></div>" +
         '<div class="tma-kv"><span>' + esc(tr("pnlFarm")) + "</span><b>" + esc(dFarm) + "</b></div></div>";
     }
     if (!s.running) h += '<div class="tma-card">' + esc(tr("stopped")) + "</div>";

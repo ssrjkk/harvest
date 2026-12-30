@@ -483,7 +483,7 @@ class TestMiniGaps(MiniBase):
 
         client4 = await self._client(daemon=_BadHealth())
         resp4 = await client4.get("/api/miniapp/state", headers=self._h(_init()))
-        self.assertEqual((await resp4.json())["health_factor"], 0.0)
+        self.assertIsNone((await resp4.json())["health_factor"])
 
     async def test_state_bad_counts_remain_valid_json(self):
         class _BadCounts(_Daemon):
@@ -503,7 +503,7 @@ class TestMiniGaps(MiniBase):
         self.assertNotIn("Infinity", await resp.text())
         data = await resp.json()
         for key in ("cycle", "errors", "workers", "wallet_count", "cells_total"):
-            self.assertEqual(data[key], 0)
+            self.assertIsNone(data[key])
         self.assertEqual(data["cells"], "")
 
     async def test_state_bad_pool_and_failed_cell_lookup(self):
@@ -521,8 +521,8 @@ class TestMiniGaps(MiniBase):
         resp = await client.get("/api/miniapp/state", headers=self._h(_init()))
         self.assertEqual(resp.status, 200)
         data = await resp.json()
-        self.assertEqual(data["cycle"], 0)
-        self.assertEqual(data["wallet_count"], 0)
+        self.assertIsNone(data["cycle"])
+        self.assertIsNone(data["wallet_count"])
         self.assertEqual(data["cells"], "")
 
     async def test_state_bad_health_remains_valid_json(self):
@@ -540,8 +540,28 @@ class TestMiniGaps(MiniBase):
         self.assertNotIn("NaN", body)
         self.assertNotIn("Infinity", body)
         data = await resp.json()
-        self.assertEqual(data["health_factor"], 0.0)
+        self.assertIsNone(data["health_factor"])
         self.assertIsNone(data["pnl"])
+
+    async def test_state_real_zero_counts_and_health_are_not_unknown(self):
+        class _ZeroCounts(_Daemon):
+            async def statistics(self):
+                state = await super().statistics()
+                state["pool"] = {"cycles": 0, "errors": 0, "dyn_workers": 0}
+                state["health_factor"] = 0.0
+                state["pnl"] = {"actions_ok": 0, "actions_fail": 0, "farm_delta": None}
+                return state
+
+            async def wallet_cells(self):
+                return "", 0
+
+        client = await self._client(daemon=_ZeroCounts())
+        resp = await client.get("/api/miniapp/state", headers=self._h(_init()))
+        self.assertEqual(resp.status, 200)
+        data = await resp.json()
+        for key in ("cycle", "errors", "workers", "wallet_count", "cells_total", "health_factor"):
+            self.assertEqual(data[key], 0)
+        self.assertIsNone(data["pnl"]["farm_delta"])
 
     async def test_zero_user_id_denied(self):
         client = await self._client()

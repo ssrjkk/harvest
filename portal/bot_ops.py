@@ -84,6 +84,11 @@ def _known_count(value: object) -> int | None:
     return int(number)
 
 
+def snapshot_count_or_none(value: object) -> int | None:
+    """Nullable variant for report payloads; never fabricate a measured zero."""
+    return _known_count(value)
+
+
 def _count_text(value: int | None) -> int | str:
     return "—" if value is None else value
 
