@@ -15,3 +15,21 @@
 
 Отвечаю обычно в течение пары дней. Если тихо дольше недели —
 напомните, письмо могло потеряться.
+
+
+## Известные ограничения зависимостей (2026-12-30)
+
+- aiogram: минимальная поддерживаемая версия 3.33.0, лок фиксирует 3.34.0.
+  Исправлены upstream-уязвимости в обработке токена, фильтров и webhook:
+  [GHSA-52j5-qrwv-2vf2](https://github.com/aiogram/aiogram/security/advisories/GHSA-52j5-qrwv-2vf2),
+  [GHSA-fvpw-9jw8-rj3h](https://github.com/aiogram/aiogram/security/advisories/GHSA-fvpw-9jw8-rj3h),
+  [GHSA-hv98-r5fx-wc83](https://github.com/aiogram/aiogram/security/advisories/GHSA-hv98-r5fx-wc83).
+- Pillow: [CVE-2026-137940 / GHSA-rr9w-vmjp-9cg9](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9)
+  указывает версии до 13.0.0 включительно; опубликованной исправленной версии
+  на PyPI нет. Строгий шаг pip-audit остаётся красным и не исключает CVE.
+  В текущем коде статус-карточка создаётся с нуля через Image.new и ImageDraw
+  и сохраняется в PNG. Рабочий код не принимает входные изображения для ImageMath,
+  то есть конкретный описанный в advisory путь не используется. Это не
+  исправление зависимости. После выхода исправленного релиза обновить диапазон
+  и lock, проверить pip-audit и весь набор тестов. Не добавлять обработку
+  недоверенных изображений до этого.

@@ -12,5 +12,5 @@ asyncpg>=0.32.0,<1
 # Веб-GUI фермы (core/web_gui.py: FastAPI + uvicorn)
 fastapi>=0.162.0,<1
 uvicorn>=0.30.0,<1
-# pydantic < 2.14 — кап aiogram 3.31.0 (поднимем, когда aiogram разрешит)
+# Сохраняем проверенную ветку pydantic 2.13; aiogram 3.34 совместим с ней.
 pydantic>=2.4.1,<2.14
