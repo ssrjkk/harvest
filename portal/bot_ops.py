@@ -277,23 +277,34 @@ def fmt_pnl(snap: dict | None) -> str:
 
 
 def fmt_balances(bals: list[dict]) -> str:
+    if not isinstance(bals, list):
+        return "<b>harvest // БАЛАНСЫ</b>\n\nДанные баланса недоступны."
     if not bals:
         return "<b>harvest // БАЛАНСЫ</b>\n\nКошельков пока нет — создайте кнопкой [+ СОЗДАТЬ] в /wallets."
     lines = ["<b>harvest // БАЛАНСЫ</b>", ""]
     total = 0.0
+    known = 0
     unknown = 0
     for b in bals:
-        bal = b.get("balance")
+        if not isinstance(b, dict):
+            unknown += 1
+            lines.append("• запись недоступна — ?")
+            continue
+        raw = b.get("balance")
+        bal = None if isinstance(raw, bool) else snapshot_float(raw)
         addr = _esc(b.get("address", ""))
-        if bal is None:
+        if bal is None or bal < 0:
             unknown += 1
             lines.append(f"• <code>{addr}</code> — ?")
         else:
-            total += float(bal)
-            lines.append(f"• <code>{addr}</code> — {float(bal):.4f} ETH")
-    lines += ["", f"<b>Итого: {total:.4f} ETH</b>"]
+            known += 1
+            total += bal
+            lines.append(f"• <code>{addr}</code> — {bal:.4f} ETH")
+    total_text = f"{total:.4f} ETH" if known and math.isfinite(total) else "—"
+    qualifier = " (только известные)" if known and unknown else ""
+    lines += ["", f"<b>Итого: {total_text}{qualifier}</b>"]
     if unknown:
-        lines.append(f"({unknown} — не прочитались, RPC недоступен)")
+        lines.append(f"({unknown} — данные недоступны или некорректны)")
     lines.append(_FOOT)
     return "\n".join(lines)
 

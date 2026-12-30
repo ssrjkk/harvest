@@ -300,6 +300,31 @@ class TestOpsFormat(unittest.TestCase):
                              "farm_delta": "не число", "faucet_delta": None})
         self.assertIn("—", out2)
 
+    def test_balance_report_marks_invalid_and_partial_values(self):
+        rows = [
+            {"address": "sample", "balance": "1.5"},
+            {"address": "<bad>", "balance": "bad"},
+            {"address": "negative", "balance": -1},
+            {"address": "nonfinite", "balance": float("inf")},
+            {"address": "nan", "balance": float("nan")},
+            {"address": "boolean", "balance": True},
+            {"address": "unknown", "balance": None},
+            None,
+        ]
+        text = ops.fmt_balances(rows)
+        self.assertIn("Итого: 1.5000 ETH (только известные)", text)
+        self.assertIn("7 — данные недоступны или некорректны", text)
+        self.assertIn("&lt;bad&gt;", text)
+        self.assertNotIn("<bad>", text)
+        self.assertNotIn("inf ETH", text)
+        self.assertNotIn("nan ETH", text)
+        self.assertIn("запись недоступна", text)
+        self.assertIn("Итого: —", ops.fmt_balances([{"balance": None}]))
+        self.assertIn("Итого: 0.0000 ETH", ops.fmt_balances([{"balance": 0}]))
+        self.assertIn("Итого: —", ops.fmt_balances([{"balance": 1e308}, {"balance": 1e308}]))
+        self.assertIn("Данные баланса недоступны", ops.fmt_balances({"balance": 1}))
+        self.assertIn("Кошельков пока нет", ops.fmt_balances([]))
+
     def test_networks_marks(self):
         s = ops.fmt_networks([
             {"slug": "a", "name": "A", "running": True, "tagline": "t"},
