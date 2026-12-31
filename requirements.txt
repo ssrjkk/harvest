@@ -10,7 +10,7 @@ rich>=15.0.0,<16
 # PostgreSQL backend (опционально): используйте при database.path = postgres://... 
 asyncpg>=0.32.0,<1
 # Веб-GUI фермы (core/web_gui.py: FastAPI + uvicorn)
-fastapi>=0.168.4,<1
+fastapi>=0.170.0,<1
 uvicorn>=0.58.0,<1
 # Сохраняем проверенную ветку pydantic 2.13; aiogram 3.34 совместим с ней.
 pydantic>=2.4.1,<2.14
