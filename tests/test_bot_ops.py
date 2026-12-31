@@ -190,6 +190,50 @@ class TestOpsFormat(unittest.TestCase):
         evil = self._data(wallet_count="<b>x</b>")
         self.assertIn("&lt;b&gt;x&lt;/b&gt;", ops.fmt_status(evil))
 
+    def test_malformed_status_and_pnl_do_not_crash(self):
+        broken = {"running": True, "health_factor": "bad", "wallet_count": float("inf"),
+                  "pool": {"actions": float("inf"), "errors": float("nan"), "cycles": -1},
+                  "db": "damaged"}
+        self.assertIn("действия  — · ошибки —", ops.fmt_status(broken))
+        self.assertIn("health: —", ops.fmt_doctor(broken))
+        for text in (ops.fmt_status(broken), ops.fmt_stats(broken), ops.fmt_doctor(broken)):
+            self.assertNotIn("inf", text)
+            self.assertNotIn("nan", text)
+        self.assertIn("[RUN]", ops.fmt_stats({"running": True, "pool": "damaged"}))
+        pnl = ops.fmt_pnl({"actions_ok": float("inf"), "actions_fail": float("nan"),
+                           "farm_delta": float("inf"), "by_reason": 17})
+        self.assertIn("Δ прогона: —", pnl)
+        self.assertNotIn("+inf", pnl)
+        self.assertEqual(ops.snapshot_count(10**30), 0)
+        self.assertEqual(ops.snapshot_count("12"), 12)
+
+    def test_partial_report_does_not_pretend_missing_metrics_are_zero(self):
+        self.assertIn("действия  80 · ошибки —", ops.fmt_status(self._data(
+            pool={"actions": 80, "errors": float("nan"), "cycles": 4})))
+        self.assertIn("успех     —", ops.fmt_status(self._data(
+            pool={"actions": 80, "errors": None, "cycles": 4})))
+        self.assertIn("0.0%", ops.fmt_status(self._data(pool={"actions": 0, "errors": 5, "cycles": 1})))
+        self.assertIn("успех     —", ops.fmt_status(self._data(pool={"actions": 0, "errors": 0, "cycles": 0})))
+        self.assertIn("отказов: — (—)", ops.fmt_pnl({"actions_ok": 1, "actions_fail": None}))
+        self.assertIn("отказов: 0 (100.0%)", ops.fmt_pnl({"actions_ok": 1, "actions_fail": 0}))
+        self.assertIn("отказов: 0 (—)", ops.fmt_pnl({"actions_ok": 0, "actions_fail": 0}))
+        self.assertIn("health: —", ops.fmt_doctor(self._data(health_factor=None)))
+        self.assertIn("health 0.00", ops.fmt_doctor(self._data(health_factor=0.0)))
+        self.assertIn("счётчики действий или ошибок недоступны",
+                      ops.fmt_doctor(self._data(pool={"actions": 1, "errors": None})))
+        self.assertIn("накоплено много ошибок",
+                      ops.fmt_doctor(self._data(pool={"actions": 1, "errors": 100})))
+        self.assertIn("— (2/—)", ops._progress_bar(2, None))
+        self.assertIn("— (—/2)", ops._progress_bar(None, 2))
+        self.assertIn("—", ops.fmt_stats(self._data(pool={"actions": 1.5, "errors": True})))
+
+    def test_progress_bar_stays_bounded_for_inconsistent_counts(self):
+        text = ops._progress_bar(200, 2)
+        self.assertEqual(text.count("▱"), 10)
+        self.assertIn("— (200/2)", text)
+        self.assertIn("— (—/—)", ops._progress_bar(float("inf"), float("nan")))
+        self.assertIn("0% (0/0)", ops._progress_bar(0, 0))
+
     def test_status_stopped(self):
         s = ops.fmt_status(self._data(running=False, pool={}))
         self.assertIn("[STOP]", s)
@@ -214,6 +258,26 @@ class TestOpsFormat(unittest.TestCase):
         self.assertIn("[ok] #1", h)
         self.assertIn("Пусто", ops.fmt_history([]))
 
+    def test_malformed_cycle_history_keeps_valid_rows_and_unknown_metrics(self):
+        rows = [
+            {"id": 1, "errors": float("inf"), "duration_s": float("nan"),
+             "wallets": -2, "actions_ok": 2**60},
+            None,
+            {"id": 2, "errors": "bad", "duration_s": -1, "wallets": 1.5,
+             "actions_ok": True},
+            {"id": 3, "errors": 2, "duration_s": 9, "wallets": 3, "actions_ok": 5},
+        ]
+        text = ops.fmt_history(rows)
+        self.assertIn("[warn] #1", text)
+        self.assertIn("[warn] #2", text)
+        self.assertIn("[err 2] #3", text)
+        self.assertIn("9с · кошельков 3 · действий 5 · ошибок 2", text)
+        self.assertNotIn("inf", text)
+        self.assertNotIn("nan", text)
+        self.assertNotIn("[ok] #1", text)
+        self.assertIn("кошельков — · действий — · ошибок —", text)
+        self.assertIn("Пусто", ops.fmt_history("damaged"))
+
     def test_fmt_pnl(self):
         # пусто — прогона ещё не было
         self.assertIn("Пусто", ops.fmt_pnl(None))
@@ -235,6 +299,31 @@ class TestOpsFormat(unittest.TestCase):
         out2 = ops.fmt_pnl({"actions_ok": 1, "actions_fail": 0,
                              "farm_delta": "не число", "faucet_delta": None})
         self.assertIn("—", out2)
+
+    def test_balance_report_marks_invalid_and_partial_values(self):
+        rows = [
+            {"address": "sample", "balance": "1.5"},
+            {"address": "<bad>", "balance": "bad"},
+            {"address": "negative", "balance": -1},
+            {"address": "nonfinite", "balance": float("inf")},
+            {"address": "nan", "balance": float("nan")},
+            {"address": "boolean", "balance": True},
+            {"address": "unknown", "balance": None},
+            None,
+        ]
+        text = ops.fmt_balances(rows)
+        self.assertIn("Итого: 1.5000 ETH (только известные)", text)
+        self.assertIn("7 — данные недоступны или некорректны", text)
+        self.assertIn("&lt;bad&gt;", text)
+        self.assertNotIn("<bad>", text)
+        self.assertNotIn("inf ETH", text)
+        self.assertNotIn("nan ETH", text)
+        self.assertIn("запись недоступна", text)
+        self.assertIn("Итого: —", ops.fmt_balances([{"balance": None}]))
+        self.assertIn("Итого: 0.0000 ETH", ops.fmt_balances([{"balance": 0}]))
+        self.assertIn("Итого: —", ops.fmt_balances([{"balance": 1e308}, {"balance": 1e308}]))
+        self.assertIn("Данные баланса недоступны", ops.fmt_balances({"balance": 1}))
+        self.assertIn("Кошельков пока нет", ops.fmt_balances([]))
 
     def test_networks_marks(self):
         s = ops.fmt_networks([

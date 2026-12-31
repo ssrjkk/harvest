@@ -10,6 +10,7 @@ from __future__ import annotations
 import io
 import json
 import logging
+import math
 import os
 
 logger = logging.getLogger(__name__)
@@ -69,7 +70,7 @@ def _safe_int(value) -> int:
     """
     try:
         return int(value or 0)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return 0
 
 
@@ -106,7 +107,9 @@ def render_card(state: dict, cells: str = "", total: int = 0) -> bytes:
     draw.text((pad, 170), f"ошибки  {state.get('errors', 0)}", font=f_med, fill=pal["ink"])
     try:
         health = float(state.get("health_factor", 0.0) or 0.0)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
+        health = 0.0
+    if not math.isfinite(health):
         health = 0.0
     draw.text((pad, 198), f"health {health:.2f}", font=f_med, fill=pal["ink"])
 
@@ -116,10 +119,10 @@ def render_card(state: dict, cells: str = "", total: int = 0) -> bytes:
         fail = _safe_int(pnl.get("actions_fail"))
         try:
             farm = float(pnl.get("farm_delta"))
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             farm = None
         draw.text((pad, 226), f"PnL  успешных {ok} · отказов {fail}", font=f_med, fill=pal["ink"])
-        if farm is not None:
+        if farm is not None and math.isfinite(farm):
             col = pal["ok"] if farm > 0 else (pal["err"] if farm < 0 else pal["muted"])
             draw.text((pad, 254), f"Δ прогона  {farm:+.6f}", font=f_med, fill=col)
 

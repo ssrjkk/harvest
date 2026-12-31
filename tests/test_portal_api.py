@@ -777,6 +777,40 @@ class TestWebSocket(PortalApiTest, unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(frame["pool"]["actions"], 7)
                     self.assertEqual(frame["db"]["cycles"], 2)
 
+    async def test_status_http_and_ws_use_standard_json_for_unknown_metrics(self):
+        client, app = await self._client()
+        snapshot = {
+            "running": True,
+            "pool": {"actions": float("inf"), "errors": 3},
+            "health_factor": float("nan"),
+            "pnl": {"farm_delta": float("-inf"), "samples": [float("nan"), 4.0]},
+        }
+
+        async def statistics():
+            return snapshot
+
+        app[api.KEY_DAEMON].statistics = statistics
+
+        def reject_constant(value):
+            raise AssertionError(f"Non-standard JSON number: {value}")
+
+        async with client:
+            await self._login(client)
+            response = await client.get("/api/stats")
+            self.assertEqual(response.status, 200)
+            http_state = json.loads(await response.text(), parse_constant=reject_constant)
+            async with client.ws_connect("/ws") as ws:
+                message = await ws.receive(timeout=2)
+                self.assertEqual(message.type, web.WSMsgType.TEXT)
+                frame = json.loads(message.data, parse_constant=reject_constant)
+            for state in (http_state, frame):
+                self.assertIsNone(state["health_factor"])
+                self.assertEqual(state["pool"], {"actions": None, "errors": 3})
+                self.assertEqual(state["pnl"], {"farm_delta": None, "samples": [None, 4.0]})
+                self.assertTrue(state["running"])
+            self.assertEqual(frame["type"], "status")
+        self.assertEqual(snapshot["pool"]["actions"], float("inf"))
+
     async def test_clients_set_empties_on_disconnect(self):
         self._fast_push()
         client, app = await self._client()

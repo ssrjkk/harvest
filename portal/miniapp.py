@@ -189,7 +189,11 @@ async def _state_payload(
         stats = await daemon.statistics()
     except Exception:  # noqa: BLE001
         stats = {"running": False}
-    pool = stats.get("pool", {}) or {}
+    if not isinstance(stats, dict):
+        stats = {"running": False}
+    pool = stats.get("pool")
+    if not isinstance(pool, dict):
+        pool = {}
     slug = str(stats.get("network") or "")
     name, chain = slug or "—", ""
     try:
@@ -199,17 +203,21 @@ async def _state_payload(
     if not isinstance(infos, list):
         infos = []
     for n in infos:
+        if not isinstance(n, dict):
+            continue
         if (slug and n.get("slug") == slug) or (not slug and n.get("current")):
             name = str(n.get("name") or n.get("slug") or "—")
             chain = n.get("chain_id", "")
+            if not isinstance(chain, (str, int)):
+                chain = ""
             break
     try:
         cells, total = await daemon.wallet_cells()
     except Exception:  # noqa: BLE001
-        try:
-            total = int(stats.get("wallet_count") or 0)
-        except (TypeError, ValueError):
-            total = 0
+        total = stats.get("wallet_count")
+        cells = ""
+    total = _bot_ops.snapshot_count_or_none(total)
+    if not isinstance(cells, str):
         cells = ""
     try:
         from portal import bot_settings as _bs
@@ -217,24 +225,28 @@ async def _state_payload(
         mode, lang = await _bs.get_settings(db_path, tg_id)
     except Exception:  # noqa: BLE001
         mode, lang = "novice", "ru"
+    # Unknown and invalid readings are JSON null, not a measured zero.
+    health = _bot_ops.snapshot_float(stats.get("health_factor"))
+    pnl = stats.get("pnl")
+    # Invalid numeric snapshots must not emit non-standard JSON or fabricated PnL.
     try:
-        health = float(stats.get("health_factor", 0.0) or 0.0)
-    except (TypeError, ValueError):
-        health = 0.0
+        json.dumps(pnl, allow_nan=False)
+    except (TypeError, ValueError, OverflowError):
+        pnl = None
     return {
         "running": bool(stats.get("running")),
         "paused": bool(pool.get("paused")),
         "network": name,
         "chain_id": chain,
-        "cycle": pool.get("cycles", 0),
+        "cycle": _bot_ops.snapshot_count_or_none(pool.get("cycles")),
         "cycles_total": None,
-        "errors": pool.get("errors", 0),
+        "errors": _bot_ops.snapshot_count_or_none(pool.get("errors")),
         "health_factor": health,
-        "workers": pool.get("dyn_workers", 0),
+        "workers": _bot_ops.snapshot_count_or_none(pool.get("dyn_workers")),
         "wallet_count": total,
         "cells": cells,
         "cells_total": total,
-        "pnl": stats.get("pnl"),
+        "pnl": pnl,
         "mode": mode,
         "lang": lang,
         "updated_at": datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC"),

@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import html
+import math
 import os
 import re
 
@@ -62,30 +63,83 @@ def _state_mark(running: bool, paused: bool = False) -> str:
     return "[RUN]" if running else "[STOP]"
 
 
+def snapshot_count(value: object) -> int:
+    """Normalize count fields before they reach JSON or the browser."""
+    try:
+        count = int(value or 0)
+    except (TypeError, ValueError, OverflowError):
+        return 0
+    # The UI consumes JavaScript numbers; don't emit damaged negative or
+    # unrepresentable counts.
+    return count if 0 <= count <= 2**53 - 1 else 0
+
+
+def _known_count(value: object) -> int | None:
+    """A report must distinguish unavailable counts from a measured zero."""
+    if isinstance(value, bool):
+        return None
+    number = snapshot_float(value)
+    if number is None or not 0 <= number <= 2**53 - 1 or not number.is_integer():
+        return None
+    return int(number)
+
+
+def snapshot_count_or_none(value: object) -> int | None:
+    """Nullable variant for report payloads; never fabricate a measured zero."""
+    return _known_count(value)
+
+
+def _count_text(value: int | None) -> int | str:
+    return "—" if value is None else value
+
+
+def _display_count(value: object) -> object:
+    return _count_text(_known_count(value)) if isinstance(value, (int, float)) else value
+
+
+def _success_rate(ok: int | None, errors: int | None) -> str:
+    if ok is None or errors is None or ok + errors == 0:
+        return "—"
+    return f"{ok / (ok + errors) * 100:.1f}%"
+
+
+def snapshot_mapping(value: object) -> dict:
+    return value if isinstance(value, dict) else {}
+
+
+def snapshot_float(value: object) -> float | None:
+    try:
+        number = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return number if math.isfinite(number) else None
+
+
 def fmt_status(data: dict) -> str:
     """Живой статус: успех %, средние, health — как блок «Поле» на сайте."""
-    pool = data.get("pool", {}) or {}
-    db = data.get("db", {}) or {}
-    actions = int(pool.get("actions", 0) or 0)
-    errors = int(pool.get("errors", 0) or 0)
-    cycles = int(pool.get("cycles", 0) or 0)
-    total = actions + errors
-    rate = f"{actions / total * 100:.1f}%" if total else "—"
-    per_cycle = f"{actions / cycles:.1f}" if cycles else "—"
+    data = snapshot_mapping(data)
+    pool = snapshot_mapping(data.get("pool"))
+    db = snapshot_mapping(data.get("db"))
+    actions = _known_count(pool.get("actions"))
+    errors = _known_count(pool.get("errors"))
+    cycles = _known_count(pool.get("cycles"))
+    rate = _success_rate(actions, errors)
+    per_cycle = f"{actions / cycles:.1f}" if actions is not None and cycles else "—"
     state = _state_mark(bool(data.get("running")), bool(pool.get("paused")))
     hf_raw = data.get("health_factor")
-    hf_txt = f"{float(hf_raw):.2f}" if isinstance(hf_raw, (int, float)) else "—"
+    health = snapshot_float(hf_raw)
+    hf_txt = f"{health:.2f}" if health is not None else "—"
     lines = [
         "<b>harvest // ПОЛЕ</b>",
         f"состояние: <b>{state}</b> · health: <b>{hf_txt}</b>",
         "<pre>"
-        f"кошельки  {_esc(data.get('wallet_count', '-'))}\n"
-        f"действия  {_esc(actions)} · ошибки {_esc(errors)}\n"
+        f"кошельки  {_esc(_display_count(data.get('wallet_count', '-')))}\n"
+        f"действия  {_esc(_count_text(actions))} · ошибки {_esc(_count_text(errors))}\n"
         f"успех     {_esc(rate)} · сред/цикл {_esc(per_cycle)}\n"
-        f"циклы     {_esc(cycles)} · история {_esc(db.get('cycles', '-'))}\n"
-        f"воркеры   {_esc(pool.get('dyn_workers', '-'))}"
+        f"циклы     {_esc(_count_text(cycles))} · история {_esc(_count_text(_known_count(db.get('cycles'))))}\n"
+        f"воркеры   {_esc(_count_text(_known_count(pool.get('dyn_workers'))))}"
         "</pre>",
-        _progress_bar(pool.get("processed", 0), data.get("wallet_count", 0)),
+        _progress_bar(pool.get("processed"), data.get("wallet_count")),
         _FOOT,
     ]
     return "\n".join(lines)
@@ -93,58 +147,65 @@ def fmt_status(data: dict) -> str:
 
 def fmt_stats(data: dict) -> str:
     """Компактная статистика (кнопка СТАТА)."""
-    pool = data.get("pool", {}) or {}
-    db = data.get("db", {}) or {}
+    data = snapshot_mapping(data)
+    pool = snapshot_mapping(data.get("pool"))
+    db = snapshot_mapping(data.get("db"))
     state = _state_mark(bool(data.get("running")), bool(pool.get("paused")))
     lines = [
         "<b>harvest // СТАТА</b>",
         f"состояние: <b>{state}</b>",
         "<pre>"
-        f"кошельки  {_esc(data.get('wallet_count', '-'))}\n"
-        f"циклы     {_esc(pool.get('cycles', 0))}\n"
-        f"действия  {_esc(pool.get('actions', 0))}\n"
-        f"ошибки    {_esc(pool.get('errors', 0))}\n"
-        f"дропы     {_esc(pool.get('dropped', 0))}\n"
-        f"воркеры   {_esc(pool.get('dyn_workers', '-'))}\n"
-        f"история   {_esc(db.get('cycles', '-'))}"
+        f"кошельки  {_esc(_display_count(data.get('wallet_count', '-')))}\n"
+        f"циклы     {_esc(_count_text(_known_count(pool.get('cycles'))))}\n"
+        f"действия  {_esc(_count_text(_known_count(pool.get('actions'))))}\n"
+        f"ошибки    {_esc(_count_text(_known_count(pool.get('errors'))))}\n"
+        f"дропы     {_esc(_count_text(_known_count(pool.get('dropped'))))}\n"
+        f"воркеры   {_esc(_count_text(_known_count(pool.get('dyn_workers'))))}\n"
+        f"история   {_esc(_count_text(_known_count(db.get('cycles'))))}"
         "</pre>",
-        _progress_bar(pool.get("processed", 0), data.get("wallet_count", 0)),
+        _progress_bar(pool.get("processed"), data.get("wallet_count")),
         _FOOT,
     ]
     return "\n".join(lines)
 
 
 def fmt_doctor(data: dict) -> str:
-    pool = data.get("pool", {}) or {}
-    db = data.get("db", {}) or {}
-    health = float(data.get("health_factor", 0.0) or 0.0)
+    data = snapshot_mapping(data)
+    pool = snapshot_mapping(data.get("pool"))
+    db = snapshot_mapping(data.get("db"))
+    health = snapshot_float(data.get("health_factor"))
+    health_text = f"{health:.2f}" if health is not None else "—"
     problems: list[str] = []
     if not data.get("running"):
         problems.append("прогон не запущен")
     if not pool:
         problems.append("ядро фермы не подключено")
     if pool:
-        if health and health < 0.5:
+        if health is None:
+            problems.append("health неизвестен")
+        elif health < 0.5:
             problems.append(f"сеть деградировала (health {health:.2f})")
-        errors = int(pool.get("errors", 0) or 0)
-        actions = int(pool.get("actions", 0) or 0)
-        if errors and errors > actions * 0.5 + 50:
+        errors = _known_count(pool.get("errors"))
+        actions = _known_count(pool.get("actions"))
+        if errors is None or actions is None:
+            problems.append("счётчики действий или ошибок недоступны")
+        elif errors > actions * 0.5 + 50:
             problems.append("накоплено много ошибок")
     lines = [
         "<b>harvest // ДОКТОР</b>",
         f"стенд: {_state_mark(bool(data.get('running')))} · "
         f"ядро: {'[ok] подключено' if pool else '[err] НЕ ПОДКЛЮЧЕНО'}",
-        f"health: {health:.2f}",
+        f"health: {health_text}",
         f"сеть: <b>{_esc(data.get('network', '—'))}</b> · "
         f"chain_id: <b>{_esc(data.get('chain_id', '—'))}</b>",
     ]
     if pool:
         lines.append(
-            f"циклы: <b>{_esc(pool.get('cycles', 0))}</b> · "
-            f"действия: <b>{_esc(pool.get('actions', 0))}</b> · "
-            f"ошибки: <b>{_esc(pool.get('errors', 0))}</b>"
+            f"циклы: <b>{_esc(_count_text(_known_count(pool.get('cycles'))))}</b> · "
+            f"действия: <b>{_esc(_count_text(_known_count(pool.get('actions'))))}</b> · "
+            f"ошибки: <b>{_esc(_count_text(_known_count(pool.get('errors'))))}</b>"
         )
-    lines.append(f"история БД: <b>{_esc(db.get('cycles', 0))}</b> циклов")
+    lines.append(f"история БД: <b>{_esc(_count_text(_known_count(db.get('cycles'))))}</b> циклов")
     lines.append("")
     if problems:
         lines.append("[warn] замечания:")
@@ -155,21 +216,30 @@ def fmt_doctor(data: dict) -> str:
     return "\n".join(lines)
 
 
+def _history_count(value: object) -> int | str:
+    return _count_text(_known_count(value))
+
+
 def fmt_history(rows: list[dict]) -> str:
     lines = ["<b>harvest // ИСТОРИЯ</b>", ""]
-    if not rows:
+    if not isinstance(rows, list) or not rows:
         lines.append("Пусто — циклы ещё не завершались.")
         lines.append(_FOOT)
         return "\n".join(lines)
     for row in rows[:8]:
-        errs = int(row.get("errors") or 0)
-        mark = "[ok]" if errs == 0 else f"[err {errs}]"
+        if not isinstance(row, dict):
+            lines.append("[warn] запись истории недоступна")
+            continue
+        errs = _history_count(row.get("errors"))
+        mark = "[warn]" if errs == "—" else ("[ok]" if errs == 0 else f"[err {errs}]")
+        duration = snapshot_float(row.get("duration_s"))
+        duration_text = f"{duration:.0f}с" if duration is not None and duration >= 0 else "—"
         started = str(row.get("started_at") or "-")[:19]
         lines.append(
             f"{mark} #{_esc(row.get('id'))} · {_esc(started)} · "
-            f"{float(row.get('duration_s') or 0):.0f}с · "
-            f"кошельков {_esc(row.get('wallets'))} · "
-            f"действий {_esc(row.get('actions_ok'))} · ошибок {_esc(errs)}"
+            f"{duration_text} · "
+            f"кошельков {_esc(_history_count(row.get('wallets')))} · "
+            f"действий {_esc(_history_count(row.get('actions_ok')))} · ошибок {_esc(errs)}"
         )
     lines.append(_FOOT)
     return "\n".join(lines)
@@ -178,21 +248,18 @@ def fmt_history(rows: list[dict]) -> str:
 def fmt_pnl(snap: dict | None) -> str:
     """PnL последнего прогона: агрегаты, без адресов кошельков."""
     lines = ["<b>harvest // PnL ПРОГОНА</b>", ""]
-    if not snap:
+    if not isinstance(snap, dict) or not snap:
         lines.append("Пусто — прогона с отчётом ещё не было.")
         lines.append(_FOOT)
         return "\n".join(lines)
-    ok = int(snap.get("actions_ok") or 0)
-    fail = int(snap.get("actions_fail") or 0)
-    total = ok + fail
-    rate = (ok / total * 100) if total else 0.0
-    lines.append(f"Успешных действий: {_esc(ok)} · отказов: {_esc(fail)} ({rate:.1f}%)")
+    ok = _known_count(snap.get("actions_ok"))
+    fail = _known_count(snap.get("actions_fail"))
+    rate = _success_rate(ok, fail)
+    lines.append(f"Успешных действий: {_esc(_count_text(ok))} · отказов: {_esc(_count_text(fail))} ({rate})")
 
     def _delta(v):
-        try:
-            return f"{float(v):+.6f}"
-        except (TypeError, ValueError):
-            return "—"
+        number = snapshot_float(v)
+        return f"{number:+.6f}" if number is not None else "—"
 
     lines.append(f"Δ прогона: {_esc(_delta(snap.get('farm_delta')))}")
     lines.append(f"Δ крана: {_esc(_delta(snap.get('faucet_delta')))}")
@@ -201,7 +268,7 @@ def fmt_pnl(snap: dict | None) -> str:
         f"окно: {_esc(snap.get('window_actions'))} действий"
     )
     reasons = snap.get("by_reason") or []
-    if reasons:
+    if isinstance(reasons, list) and reasons:
         lines.append("")
         lines.append("<b>Причины отказов</b>")
         for r in reasons[:5]:
@@ -215,23 +282,34 @@ def fmt_pnl(snap: dict | None) -> str:
 
 
 def fmt_balances(bals: list[dict]) -> str:
+    if not isinstance(bals, list):
+        return "<b>harvest // БАЛАНСЫ</b>\n\nДанные баланса недоступны."
     if not bals:
         return "<b>harvest // БАЛАНСЫ</b>\n\nКошельков пока нет — создайте кнопкой [+ СОЗДАТЬ] в /wallets."
     lines = ["<b>harvest // БАЛАНСЫ</b>", ""]
     total = 0.0
+    known = 0
     unknown = 0
     for b in bals:
-        bal = b.get("balance")
+        if not isinstance(b, dict):
+            unknown += 1
+            lines.append("• запись недоступна — ?")
+            continue
+        raw = b.get("balance")
+        bal = None if isinstance(raw, bool) else snapshot_float(raw)
         addr = _esc(b.get("address", ""))
-        if bal is None:
+        if bal is None or bal < 0:
             unknown += 1
             lines.append(f"• <code>{addr}</code> — ?")
         else:
-            total += float(bal)
-            lines.append(f"• <code>{addr}</code> — {float(bal):.4f} ETH")
-    lines += ["", f"<b>Итого: {total:.4f} ETH</b>"]
+            known += 1
+            total += bal
+            lines.append(f"• <code>{addr}</code> — {bal:.4f} ETH")
+    total_text = f"{total:.4f} ETH" if known and math.isfinite(total) else "—"
+    qualifier = " (только известные)" if known and unknown else ""
+    lines += ["", f"<b>Итого: {total_text}{qualifier}</b>"]
     if unknown:
-        lines.append(f"({unknown} — не прочитались, RPC недоступен)")
+        lines.append(f"({unknown} — данные недоступны или некорректны)")
     lines.append(_FOOT)
     return "\n".join(lines)
 
@@ -255,17 +333,18 @@ def fmt_networks(networks: list[dict]) -> str:
 
 def _progress_bar(done: int, total: int, label: str = "", width: int = 10) -> str:
     """Прогресс-бар: ▰▰▰▱▱ 60% (12/20)."""
-    try:
-        total = int(total or 0)
-    except (TypeError, ValueError):
-        total = 0
-    try:
-        done = int(done or 0)
-    except (TypeError, ValueError):
-        done = 0
-    pct = (done / total * 100) if total else 0
-    filled = round(pct / 100 * width)
-    bar = f"{'▰' * filled}{'▱' * (width - filled)} {pct:.0f}% ({done}/{total})"
+    total = _known_count(total)
+    done = _known_count(done)
+    if done is None or total is None:
+        bar = f"{'▱' * width} — ({_count_text(done)}/{_count_text(total)})"
+    elif done > total:
+        # A mixed or inconsistent snapshot has no meaningful percentage.
+        # Never expand the glyph bar beyond its configured display width.
+        bar = f"{'▱' * width} — ({done}/{total})"
+    else:
+        pct = (done / total * 100) if total else 0
+        filled = round(pct / 100 * width)
+        bar = f"{'▰' * filled}{'▱' * (width - filled)} {pct:.0f}% ({done}/{total})"
     return f"<b>{label}</b>\n{bar}" if label else bar
 
 
